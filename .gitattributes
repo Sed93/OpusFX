@@ -1,2 +1,5 @@
 *.bin binary
 *.cs text
+*.webp binary
+*.mp4 binary
+*.jpg binary

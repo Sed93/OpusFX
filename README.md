@@ -40,9 +40,14 @@ OpusFX only changes what you see and hear. Health, damage, kills and loot stay t
 **Extras**
 
 - Helmets can fly off on a fatal headshot. That's only for looks, the real one stays in the loot.
-- Murphy mode, off by default.
+- Murphy mode, off by default: he stays on his feet until you stop shooting. [See it](#screenshots)
 
 ## How the stagger works
+
+<p align="center">
+  <a href="docs/OpusFX-examples.mp4"><img src="docs/stagger.webp" alt="Two bots stagger, lose their balance and go down" width="720"></a><br>
+  <sub><a href="docs/OpusFX-examples.mp4">▶ Full video with sound</a></sub>
+</p>
 
 Normally a dead bot goes limp at once. With OpusFX he is already dead for the game, but his body keeps some muscle for a moment. There are no canned animations: physics moves the body, so every fall comes out different.
 
@@ -103,7 +108,11 @@ Want it calmer? Turn "Stagger violence" and "Extra steps" down first. Want them 
 |:---:|:---:|:---:|
 | <img src="docs/chest.jpg" alt="Body with an opened chest" width="270"> | <img src="docs/torn-in-half.jpg" alt="Body torn in half by a grenade" width="270"> | <img src="docs/wall.jpg" alt="Blood running down a brick wall" width="270"> |
 
-Taken in the game during development, so details can look a little different now.
+The pictures were taken during development, so details can look a little different now.
+
+**Murphy mode**
+
+<img src="docs/murphy.webp" alt="Murphy mode: a bot stays up while he is being shot" width="600">
 
 </details>
 
