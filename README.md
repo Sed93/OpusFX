@@ -117,8 +117,8 @@ To remove it, delete `BepInEx/plugins/OpusFX`.
 
 | Your SPT version | Use |
 |---|---|
-| 5.0 | the newest version, branch `main` |
-| 4.1.7 | version 4.8.2, branch [`spt-4.1`](../../tree/spt-4.1) |
+| 5.0 | the newest version from Releases |
+| 4.1.7 | no download and no updates. The old code (4.8.2) is on the branch [`spt-4.1`](../../tree/spt-4.1) if you want to build it yourself |
 
 Don't run it together with another gore or dismemberment mod. HollywoodFX is optional, OpusFX works with or without it.
 
