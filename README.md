@@ -174,7 +174,7 @@ What changed in each version is in the [changelog](CHANGELOG.md).
 ## Credits
 
 - **Code, models and effects:** made by Claude (Anthropic).
-- **Ideas, direction and testing in the game:** the owner of this repository.
+- **Ideas, direction and testing in the game:** [Sed93](https://github.com/Sed93).
 - **Base pictures, some base models and the choking and breathing sounds:** generated with [Ludo.ai](https://ludo.ai), then edited.
 
 This mod was written with AI. Groans, blood decals and clothes come from each player's own game while it runs, and are not included here.
