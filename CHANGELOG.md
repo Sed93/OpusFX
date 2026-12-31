@@ -2,9 +2,9 @@
 
 ## 5.4.0
 
-First version here for SPT 5.0. It covers everything since 4.8.2.
+First version here for SPT 5.0.x. It covers everything since 4.8.2.
 
-- Runs on SPT 5.0 and its new game engine
+- Runs on SPT 5.0.x and its new game engine
 - Works on a Fika guest, also with a headless host
 - Hands go to the wound: both on the chest and belly, the good hand on a shot arm. They drop the gun for it and fold over
 - Shot while running, they stumble on and can crash into a wall

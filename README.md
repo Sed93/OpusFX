@@ -2,7 +2,7 @@
 
 <p align="center">
   Gore, ragdolls and dying for single-player Tarkov.<br>
-  <b>SPT 5.0</b> · works with <b>Fika</b> · version <b>5.4.0</b>
+  <b>SPT 5.0.x</b> · works with <b>Fika</b> · version <b>5.4.0</b>
 </p>
 
 <p align="center">
@@ -117,7 +117,7 @@ To remove it, delete `BepInEx/plugins/OpusFX`.
 
 | Your SPT version | Use |
 |---|---|
-| 5.0 | the newest version from Releases |
+| 5.0.x | the newest version from Releases |
 | 4.1.7 | no download and no updates. The old code (4.8.2) is on the branch [`spt-4.1`](../../tree/spt-4.1) if you want to build it yourself |
 
 Don't run it together with another gore or dismemberment mod. HollywoodFX is optional, OpusFX works with or without it.
@@ -148,7 +148,7 @@ Everyone who wants to see it installs it on their own PC. The host or headless c
 
 ## Build it yourself
 
-You need the .NET 10 SDK and your own SPT 5.0 install that was started at least once. No game files are in this repository.
+You need the .NET 10 SDK and your own SPT 5.0.x install that was started at least once. No game files are in this repository.
 
 ```
 dotnet build -c Release -p:GameDir="C:\path\to\SPT"
@@ -157,7 +157,7 @@ dotnet build -c Release -p:GameDir="C:\path\to\SPT"
 | File | What it is |
 |---|---|
 | `src/OpusFX.cs` | the mod |
-| `src/Bridge.cs`, `src/Numbers.cs`, `src/Spray.cs` | the parts that deal with the game engine of SPT 5.0 |
+| `src/Bridge.cs`, `src/Numbers.cs`, `src/Spray.cs` | the parts that deal with the game engine of SPT 5.0.x |
 | `src/art.bin`, `src/sounds.bin` | pictures, models and sounds, packed into the dll |
 
 What changed in each version is in the [changelog](CHANGELOG.md).
