@@ -1,4 +1,4 @@
-// OpusFX 5.4.0 - gore and dying for SPT 5.0. Code and art made by Claude (Opus).
+// OpusFX 5.6.0 - gore and dying for SPT 5.0. Code and art made by Claude (Opus).
 // Cosmetic only: never touches health, damage, kills or inventories.
 using System;
 using System.Collections;
@@ -30,21 +30,21 @@ namespace OpusFX
     /// The F12 menu looks for a class with exactly this name and reads these fields.
     internal sealed class ConfigurationManagerAttributes { public Action<ConfigEntryBase> CustomDrawer; public bool? HideDefaultButton, HideSettingName, IsAdvanced, ShowRangeAsPercent; public string Category, DispName; public int? Order; }
 
-    internal enum Limb { Head, LeftArm, RightArm, LeftLeg, RightLeg, LeftShin, RightShin }
+    internal enum Limb { Head, LeftArm, RightArm, LeftLeg, RightLeg, LeftShin, RightShin, LeftHand, RightHand }
 
-    [BepInPlugin("local.opusfx", "OpusFX", "5.4.0")]
+    [BepInPlugin("local.opusfx", "OpusFX", "5.6.0")]
     [BepInDependency("com.janky.hollywoodfx", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.fika.core", BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BasePlugin
     {
         internal static new ManualLogSource Log;
-        internal static Plugin I;
+        internal static Plugin I; internal static bool Headless; internal static Knob<bool> SameFalls;
 
-        internal static ConfigEntry<bool> Voices, Dismember, DismemberDead, Falling, ArmsMove, Always, LogHits, Stumps, Reactions, Helmets, Faces, Murphy;
-        internal static ConfigEntry<float> VoiceVolume, StruggleChance, StruggleForce, TurnChance, StaggerSpeed, Violence, AmmoImpact, ArmSwing, StumbleChance, WalkChance, LimbMult, FightTime, BulletMult, WholeLeg, HalfHead, Patience, RunOn, Fountain, BloodAmount, BloodBright, CutBright, SplatSize, BlastMult, BlastForce, HelmetChance;
-        internal static ConfigEntry<int> MaxPieces, ExtraSteps;
-        internal static ConfigEntry<bool> WallBlood, Holes, OpenUp, Halves;
-        internal static ConfigEntry<float> WallSize, WallRuns, Clots, Mist, HoleSize, HoleExit, HalfChance, GutCount, GoreAmount;
+        internal static Knob<bool> OldSounds, Voices, Dismember, DismemberDead, Falling, ArmsMove, Always, LogHits, Stumps, Reactions, Helmets, Faces, Murphy;
+        internal static Knob<float> VoiceVolume, StruggleChance, StruggleForce, TurnChance, CrawlChance, StaggerSpeed, Violence, AmmoImpact, ArmSwing, StumbleChance, WalkChance, LimbMult, FightTime, BulletMult, WholeLeg, HalfHead, Patience, RunOn, Fountain, BloodAmount, BloodBright, CutBright, SplatSize, BlastMult, BlastForce, HelmetChance;
+        internal static Knob<int> MaxPieces, ExtraSteps;
+        internal static Knob<bool> WallBlood, Holes, OpenUp, Halves;
+        internal static Knob<float> WallSize, WallRuns, Clots, Mist, HoleSize, HoleExit, HalfChance, GutCount, GoreAmount;
 
         internal readonly Bodies Bodies = new Bodies();
         private Harmony _harmony;
@@ -53,10 +53,13 @@ namespace OpusFX
         public override void Load()
         {
             I = this; Log = base.Log;
-            if (Application.isBatchMode) { Log.LogInfo("Headless: nothing to look at, OpusFX stays off."); return; }
+            Headless = Application.isBatchMode;
             ClassInjector.RegisterTypeInIl2Cpp<Pulse>(); AddComponent<Pulse>();
             // First two texts: where it is saved in the config file. Those never change, so nobody loses his settings. The rest is what the menu shows, top to bottom.
             const string A = "1. Dismemberment", B = "2. Body reactions", H = "3. Helmets", T = "4. Testing", F = "5. Falling", S = "6. Dying sounds", G = "7. On the ground", X = "8. Fun";
+
+            Menu("0. More settings");
+            if (!Headless) Config.Bind("0. Hint", "Advanced settings", false, new ConfigDescription("Some settings are for fine tuning and stay hidden until you ask for them. This is the same box as \"Advanced settings\" at the top of this window, and it counts for all mods.", null, new ConfigurationManagerAttributes { Category = _menu, DispName = "Fine tuning", Order = _order--, CustomDrawer = AdvancedHint, HideDefaultButton = true }));
 
             Menu("1. Bullet wounds");
             Holes = Add(A, "Bullet holes in bodies", true, "Bullet holes", "Every bullet leaves a real hole in clothes, gear and body. Hits from before the kill show up when he dies. The rest of this list, and explosions tearing bodies open or in half, only work with this on.");
@@ -100,6 +103,7 @@ namespace OpusFX
 
             Menu("6. Falling");
             Falling = Add(F, "Enabled", true, "Realistic falling", "Bots keep a little muscle when they die: they crumple, stagger or buckle on a hit leg. Fatal headshots drop them on the spot.");
+            SameFalls = Add(F, "Same for everybody", true, "Same fall for everybody", "With Fika: everyone who has OpusFX sees the same fall and the same limbs come off. The host or headless needs OpusFX too, and his settings count for everybody while you play. Yours come back afterwards. Blood, sound and wound looks stay your own.");
             StumbleChance = Add(F, "Stagger chance percent", 50f, "Stagger chance", "How often a body shot makes them stagger a few steps first. The rest crumple.", 0f, 100f);
             WalkChance = Add(F, "Stagger chance while moving", 80f, "Stagger chance when moving", "Same, for bots that were walking or running: they stagger on the way they were going.", 0f, 100f);
             ArmsMove = Add(F, "Arms and pain", true, "Arms and pain", "Arms fight along: out for balance, to the wound, and to the ground at the end. The body sways and winces.");
@@ -114,9 +118,11 @@ namespace OpusFX
             Menu("7. Dying");
             StruggleChance = Add(G, "Struggle chance percent", 65f, "Struggle chance", "How often they still fight on the ground before they go limp: choking, gasping, crawling. Fatal headshots never do.", 0f, 100f);
             Voices = Add(S, "Enabled", true, "Dying sounds", "Bots groan in their own voice while they go down, grunt when hit again, and choke on their blood on the ground. Fatal headshots stay silent.");
+            OldSounds = Add(S, "Old sounds", false, "Use the old sounds", "Off: every bot coughs and groans in his own voice and slowly drowns. On: the dying sounds from before version 5.6. Counts from the next kill on, and only for what you hear yourself.");
             VoiceVolume = Add(S, "Volume", 1f, "Volume", "How loud the dying sounds are. 1 = as loud as the game's own pain sounds, 0 = silent.", 0f, 2f);
             StruggleForce = Add(G, "Struggle strength", 1.2f, "Struggle strength", "How hard they move while they struggle on the ground. Lower = weaker.", .3f, 1.5f, true);
             TurnChance = Add(G, "Turn over chance percent", 35f, "Turn over chance", "How often a bot that landed on his face manages to turn himself over. The others struggle face down.", 0f, 100f, true);
+            CrawlChance = Add(G, "Crawl chance percent", 45f, "Crawl chance", "How often a bot that still fights on the ground tries to crawl away on his belly. One that lies on his back rolls over first. He needs at least one good arm.", 0f, 100f);
 
             Menu("8. Extras");
             Helmets = Add(H, "Enabled", true, "Helmets fly off", "Fatal headshots can knock the helmet off. Looks only: the real one stays in the body's inventory.");
@@ -124,13 +130,21 @@ namespace OpusFX
             Murphy = Add(X, "Murphy mode", false, "Murphy mode", "Not realistic at all. A bot you killed stays on his feet and dances for as long as you keep shooting him, and only drops when you stop. He is dead either way.");
             Patience = Add(X, "Murphy waits this long", .6f, "Murphy patience", "Seconds without a hit before he finally goes down. Raise it for slow guns.", .2f, 2.5f);
 
+            if (!Headless && IL2CPPChainloader.Instance.Plugins.ContainsKey("com.fika.core"))
+                Config.Bind("8. Headless", "Settings page", false, new ConfigDescription("Playing on a headless? Then its settings count, not yours. This opens them in your browser. The server needs OpusFX.Server for it.", null, new ConfigurationManagerAttributes { Category = _menu, DispName = "Settings of the headless", Order = _order--, CustomDrawer = e => { if (GUILayout.Button("Open in the browser", GUILayout.ExpandWidth(true))) Safe("Settings page", Panel.Open); }, HideDefaultButton = true }));
+
             Menu("9. Reset and testing");
             Config.Bind("9. Reset", "Reset everything", false, new ConfigDescription("Puts every OpusFX setting back to its default.", null, new ConfigurationManagerAttributes { Category = _menu, Order = _order--, CustomDrawer = ResetButton, HideDefaultButton = true, HideSettingName = true }));
             Always = Add(T, "Every hit takes the part off", false, "Every hit takes the part off", "For testing: any bullet in a head, arm or leg removes it, on the kill or on the body.", true);
             LogHits = Add(T, "Write hits to the log", false, "Write hits to the log", "For testing: writes what every hit did to BepInEx/LogOutput.log.", true);
 
-            CutBright.SettingChanged += (o, e) => Safe("Cut colour", Art.Redden);
-            BloodBright.SettingChanged += (o, e) => Safe("Wall blood colour", Blood.Shade);
+            Rules.Set(Dismember, DismemberDead, BulletMult, BlastMult, HalfHead, LimbMult, WholeLeg, Halves, HalfChance, Reactions, BlastForce, Falling, StumbleChance, WalkChance, ArmsMove, AmmoImpact, FightTime, ExtraSteps, RunOn,
+                StaggerSpeed, Violence, ArmSwing, StruggleChance, StruggleForce, TurnChance, CrawlChance, Helmets, HelmetChance, Murphy, Patience, Always);
+            if (Headless) { Log.LogInfo("Headless: nothing to look at here, but its settings count for everybody."); Safe("Fika", () => Net.Join(true)); return; }
+
+            CutBright.Entry.SettingChanged += (o, e) => Safe("Cut colour", Art.Redden);
+            OldSounds.Entry.SettingChanged += (o, e) => Safe("Old sounds", Sound.Warm);
+            BloodBright.Entry.SettingChanged += (o, e) => Safe("Wall blood colour", Blood.Shade);
 
             _harmony = new Harmony("local.opusfx");
             Hook("death", typeof(Player), "OnDead", null, nameof(Hooks.AfterDeath), true);
@@ -141,24 +155,39 @@ namespace OpusFX
             Hook("blood of others", typeof(DeferredDecalRenderer), "AddCubeToMesh", null, nameof(Hooks.BeforeDecal), false);
             Hook("raid start", typeof(GameWorld), "OnGameStarted", null, nameof(Hooks.AfterRaidStart), true);
             Hook("raid end", typeof(GameWorld), "Dispose", null, nameof(Hooks.BeforeRaidEnd), false);
-            Safe("Fika", () => Net.Install(_harmony));
+            Safe("Fika", () => Net.Install(_harmony)); Safe("Fika", () => Net.Join(false));
         }
 
         private string _menu; private int _order = 1000;
         /// The settings that follow go under this heading, in the order they are written.
         private void Menu(string heading) { _menu = heading; }
-        private ConfigEntry<V> Add<V>(string section, string key, V normal, string name, string text, AcceptableValueBase range, bool advanced)
+        private Knob<V> Add<V>(string section, string key, V normal, string name, string text, AcceptableValueBase range, bool advanced)
         {
             bool percent = range is AcceptableValueRange<float> r && r.MinValue == 0f && r.MaxValue == 100f; object n = normal;
             string back = n is bool on ? (on ? "on" : "off") : Convert.ToString(n, System.Globalization.CultureInfo.InvariantCulture) + (percent ? "%" : "");
             var look = new ConfigurationManagerAttributes { Category = _menu, DispName = name, Order = _order--, IsAdvanced = advanced }; if (percent) look.ShowRangeAsPercent = true;
-            return Config.Bind(section, key, normal, new ConfigDescription(text + " Default: " + back + ".", range, look));
+            return new Knob<V>(Config.Bind(section, key, normal, new ConfigDescription(text + " Default: " + back + ".", range, look)));
         }
-        private ConfigEntry<bool> Add(string section, string key, bool normal, string name, string text, bool advanced = false) { return Add(section, key, normal, name, text, null, advanced); }
-        private ConfigEntry<float> Add(string section, string key, float normal, string name, string text, float from, float to, bool advanced = false) { return Add(section, key, normal, name, text, new AcceptableValueRange<float>(from, to), advanced); }
-        private ConfigEntry<int> Add(string section, string key, int normal, string name, string text, int from, int to, bool advanced = false) { return Add(section, key, normal, name, text, new AcceptableValueRange<int>(from, to), advanced); }
+        private Knob<bool> Add(string section, string key, bool normal, string name, string text, bool advanced = false) { return Add(section, key, normal, name, text, null, advanced); }
+        private Knob<float> Add(string section, string key, float normal, string name, string text, float from, float to, bool advanced = false) { return Add(section, key, normal, name, text, new AcceptableValueRange<float>(from, to), advanced); }
+        private Knob<int> Add(string section, string key, int normal, string name, string text, int from, int to, bool advanced = false) { return Add(section, key, normal, name, text, new AcceptableValueRange<int>(from, to), advanced); }
 
         private float _sure = -9f;
+
+        private static ConfigEntry<bool> _advanced; private bool _rebuild;
+        /// Nobody finds the box at the top of the window by himself. So say it here, and do it with one click.
+        private void AdvancedHint(ConfigEntryBase e)
+        {
+            if (_advanced == null && IL2CPPChainloader.Instance.Plugins.TryGetValue("com.bepis.bepinex.configurationmanager", out PluginInfo info) && info.Instance is BasePlugin window) window.Config.TryGetEntry("Filtering", "Show advanced", out _advanced);
+            bool on = _advanced != null && _advanced.Value; GUILayout.Label(on ? "All settings are shown." : "There is more! Tick \"Advanced settings\" at the top of this window.", GUILayout.ExpandWidth(true));
+            if (_advanced != null && GUILayout.Button(on ? "Hide them" : "Show them", GUILayout.ExpandWidth(false))) { _advanced.Value = !on; _rebuild = true; }
+        }
+        /// The window only looks at its box again when it is told to. Not while it is being drawn.
+        private void Rebuild()
+        {
+            object window = IL2CPPChainloader.Instance.Plugins["com.bepis.bepinex.configurationmanager"].Instance;
+            window.GetType().GetMethod("BuildFilteredSettingList", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.Invoke(window, null);
+        }
 
         /// Asks once more before it does anything, a wrong click would throw away everybody's tuning.
         private void ResetButton(ConfigEntryBase e)
@@ -200,10 +229,12 @@ namespace OpusFX
 
         internal void FixedUpdate()
         {
+            if (Headless) return;
             Safe("Falling", Bodies.FixedTick);
             Safe("Falling", () => Bodies.Forces(Time.fixedDeltaTime));
+            Safe("Falling", () => Shared.Fixed(Time.fixedDeltaTime));
         }
-        internal void Update() { Cost.Frame(); Safe("Update", Bodies.Tick); if (Art.Ready) Safe("Light meter", LightMeter.Tick); }
+        internal void Update() { if (Headless) { Safe("Link", Net.Call); Safe("Settings page", Panel.Tick); return; } if (_rebuild) { _rebuild = false; Safe("Settings window", Rebuild); } Safe("Link", Net.Call); Cost.Frame(); Safe("Update", Bodies.Tick); if (Art.Ready) Safe("Light meter", LightMeter.Tick); }
 
         internal void LoadArt() { if (!Art.Started) Pulse.Run(Art.Load()); }
     }
@@ -273,6 +304,16 @@ namespace OpusFX
             catch (Exception e) { Plugin.Log.LogError("Hook failed (" + what + "), that part stays off: " + e.Message); }
         }
 
+        // Link.cs is made for Fika's own types, so nothing may look at it when Fika is not there.
+        internal static bool Linked;
+        internal static void Join(bool headless) { if (!IL2CPPChainloader.Instance.Plugins.ContainsKey("com.fika.core")) return; LinkInstall(headless); Linked = true; }
+        internal static int IdOf(Player p) { return Linked ? LinkId(p) : 0; }
+        internal static void Call() { if (Linked) LinkTick(); }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] private static void LinkInstall(bool h) { Link.Install(h); }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] private static int LinkId(Player p) { return Link.IdOf(p); }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] private static void LinkTick() { Link.Tick(); }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] private static bool LinkHeard(int id) { return Link.Heard(id); }
+
         internal static void Forget() { _late.Clear(); _theirs.Clear(); _given.Clear(); _last.Clear(); }
 
         private static readonly HashSet<IntPtr> _given = new HashSet<IntPtr>();
@@ -309,7 +350,7 @@ namespace OpusFX
             bool go = true;
             Plugin.Safe("Body from the host", () =>
             {
-                var p = (CorpseSyncPacket)_data.GetValue(__args[0]); if (_theirs.Contains(p.Id)) return;
+                var p = (CorpseSyncPacket)_data.GetValue(__args[0]); if (Linked && LinkHeard(p.Id)) { go = false; return; } if (_theirs.Contains(p.Id)) return;
                 GameWorld w = Singleton<GameWorld>.Instance; if (w == null || !w.ObservedPlayersCorpses.TryGetValue(p.Id, out ObservedCorpse c) || c == null) return;
                 if (Plugin.I.Bodies.Ours(c)) { go = false; _late.Remove(p.Id); return; }
                 if (!_late.TryGetValue(p.Id, out Late l)) _late[p.Id] = l = new Late { Since = Time.time };
@@ -335,8 +376,10 @@ namespace OpusFX
         /// Our version of the body lies still: the game may finish it, right where it is.
         internal static void Finish(Body b)
         {
-            if (b.Finished) return; ObservedCorpse c = b.Corpse.As<ObservedCorpse>(); if (c == null) { b.Finished = true; return; }
-            float now = Time.time, age = now - b.Born; CorpseRagdoll r = c.Ragdoll; if (r == null || !c.HasRagdoll) { if (age > 5f) b.Finished = true; return; }
+            if (b.Finished) return; ObservedCorpse c = b.Corpse.As<ObservedCorpse>(); float now = Time.time, age = now - b.Born;
+            // On the PC that hosts it is an ordinary body, and it is only finished when it really lies still.
+            if (c == null) { CorpseRagdoll q = b.Corpse != null ? b.Corpse.Ragdoll : null; if (age > 1f && (q == null || q._isPhysicsDone) && !Plugin.I.Bodies.Held(b.Corpse, false)) b.Finished = true; return; }
+            CorpseRagdoll r = c.Ragdoll; if (r == null || !c.HasRagdoll) { if (age > 5f) b.Finished = true; return; }
             // The game puts a body that fell here to rest by itself, just like in an own raid. From then on nothing of the host may move it.
             if (!r._isPhysicsDone || age < 1f || Plugin.I.Bodies.Held(c, false)) return;
             b.Finished = true; c._isDone = true; c._isStill = true; c._networkAuthority = false; c._isSettling = false;
@@ -356,7 +399,7 @@ namespace OpusFX
             if (__1 != EBodyPart.Head && __instance != null && !__instance.IsYourPlayer && !__0.BlockedBy.HasValue && !__0.DeflectedBy.HasValue) { Vector3 p = __0.HitPoint, v = __0.Direction; string shot = __0.SourceId; Plugin.Safe("Bullet mark", () => Plugin.I.Bodies.MarkHit(__instance, p, v, shot)); }
             if (__1 != EBodyPart.LeftArm && __1 != EBodyPart.RightArm && __1 != EBodyPart.LeftLeg && __1 != EBodyPart.RightLeg) return;
             if (__instance == null || __instance.IsYourPlayer) return;
-            Vector3 dir = __0.Direction, at = __0.HitPoint; string ammo = __0.SourceId; var w = __0.Weapon.As<Weapon>(); bool low = Low(__0.BodyPartColliderType) || Below(__0.HitCollider, __0.HittedBallisticCollider.As<BodyPartCollider>(), __instance, at);
+            Vector3 dir = __0.Direction, at = __0.HitPoint; string ammo = __0.SourceId; var w = __0.Weapon.As<Weapon>(); bool low = Low(__0.BodyPartColliderType) || (__1 == EBodyPart.LeftArm || __1 == EBodyPart.RightArm ? Wrist(__instance, __1 == EBodyPart.LeftArm, at) : Below(__0.HitCollider, __0.HittedBallisticCollider.As<BodyPartCollider>(), __instance, at));
             Plugin.Safe("Limb hit", () => Plugin.I.Bodies.LimbHit(__instance, __1, w != null ? w.AmmoCaliber : Round.Of(ammo).Caliber, ammo, dir, at, low));
         }
 
@@ -378,6 +421,14 @@ namespace OpusFX
                 if (d < best) { best = d; low = Vector3.Dot(at - knee.position, knee.position - knee.parent.position) > 0f; }
             }
             return low;
+        }
+
+        /// On the hand, or close to the wrist? The game only knows arms.
+        internal static bool Wrist(Transform palm, Vector3 at) { if (palm == null || palm.parent == null) return false; Vector3 along = (palm.position - palm.parent.position).normalized; return Vector3.Dot(at - palm.position, along) > -.075f && (at - palm.position).sqrMagnitude < .0625f; }
+        private static bool Wrist(Player p, bool left, Vector3 at)
+        {
+            if (p == null || p.PlayerBody == null || p.PlayerBody.SkeletonRootJoint == null) return false; string name = left ? "Base HumanLPalm" : "Base HumanRPalm";
+            foreach (Transform t in p.PlayerBody.SkeletonRootJoint.Bones.Values) if (t != null && t.name == name) return Wrist(t, at); return false;
         }
 
         internal static bool Low(EBodyPartColliderType t) { return t == EBodyPartColliderType.LeftCalf || t == EBodyPartColliderType.RightCalf; }
@@ -455,7 +506,7 @@ namespace OpusFX
             return !ours;
         }
 
-        internal static void BeforeRaidEnd() { Plugin.Safe("Raid end", Plugin.I.Bodies.Clear); }
+        internal static void BeforeRaidEnd() { Plugin.Safe("Raid end", Plugin.I.Bodies.Clear); Plugin.Safe("Raid end, sounds", Desk.Clear); }
     }
 
     /// Blood on walls and floors. Our own pictures, put into the game's own decal system, so the wall lights them like everything else on it.
@@ -467,13 +518,13 @@ namespace OpusFX
         private class Puddle { internal int Slot; internal Vector3 P, N, Down; internal float Want, Size, Round, Slow, Rest, Born, From, Fill; internal int Turn; internal List<Puddle> Kids; internal Vector4 Tile; }
         private struct Due { internal float At; internal RaycastHit Hit; internal Vector3 Dir; internal float Size; internal int Kind; internal bool Runs; }
         private const int Mini = 0, Spatter = 1, Big = 2;
-        private static Sheet _floor, _dry, _big, _film, _trail, _wet, _pool, _core;
+        private static Sheet _floor, _dry, _big, _film, _trail, _wet, _smear, _pool, _core;
         private static readonly List<Puddle> _puddles = new List<Puddle>(); private static readonly List<int> _used = new List<int>();
         private static readonly List<Wet> _flows = new List<Wet>(); private static readonly Stack<int> _free = new Stack<int>(); private static readonly List<Due> _due = new List<Due>();
         private static readonly Il2CppStructArray<UnityEngine.Vector3> _v = new Il2CppStructArray<UnityEngine.Vector3>(24); private static readonly Queue<Vector3> _soaked = new Queue<Vector3>();
         private static int _frame, _casts, _theirs;
 
-        internal static bool Works { get { return Plugin.WallBlood.Value && Plugin.BloodAmount.Value > 0f && Art.Picture("wall_n") != null && Ready(); } }
+        internal static bool Works { get { return Art.Ready && Plugin.WallBlood.Value && Plugin.BloodAmount.Value > 0f && Art.Picture("wall_n") != null && Ready(); } }
 
         private static float Any(float a, float b) { return UnityEngine.Random.Range(a, b); }
 
@@ -486,9 +537,9 @@ namespace OpusFX
             if (_dry != null && _dry.M != null && _wet.M != null && all.TryGetValue(_dry.M, out DeferredDecalRenderer.ManagedMesh now) && now != null && now.Pointer == _dry.Mesh.Pointer) return true;
             Forget();
             // The order is what makes it look like one liquid: loose drops at the bottom, the big sheets over them, then the smooth middles of those sheets, then what runs down.
-            _floor = Make(d, all, 110, "floor"); _dry = Make(d, all, 900, "wall"); _big = Make(d, all, 110, "wash"); _film = Make(d, all, 110, "film"); _trail = Make(d, all, 500, "wall"); _wet = Make(d, all, 200, "wall");
+            _floor = Make(d, all, 260, "floor"); _dry = Make(d, all, 900, "wall"); _big = Make(d, all, 200, "wash"); _film = Make(d, all, 200, "film"); _trail = Make(d, all, 500, "wall"); _wet = Make(d, all, 200, "wall"); _smear = Art.Picture("smear") != null ? Make(d, all, 220, "smear") : null; _smeared = 0;
             // Last of all the pools: first every edge, then every middle. The middles cover the edges inside them, so pools that touch are one pool.
-            _pool = Make(d, all, 110, "pool"); _core = Make(d, all, 110, "core"); foreach (Sheet p in new[] { _pool, _core }) p.M.SetColor("_SpecularColor", new Color(.04f, .034f, .034f, .55f));
+            _pool = Make(d, all, 240, "pool"); _core = Make(d, all, 240, "core"); foreach (Sheet p in new[] { _pool, _core }) p.M.SetColor("_SpecularColor", new Color(.04f, .034f, .034f, .55f));
             for (int i = _wet.Count - 1; i >= 0; i--) _free.Push(i);
             // Tell the game to draw the two new sheets as well.
             foreach (DeferredDecalRenderer.CameraData c in d._cameras.Values) c.IsStaticBufferDirty = true;
@@ -518,9 +569,9 @@ namespace OpusFX
         private static void PutPool(int slot, Vector3 p, Vector3 n, Vector3 down, float wide, float tall, Vector4 tile) { Put(_pool, slot, p, n, down, wide, tall, tile, .07f); Put(_core, slot, p, n, down, wide, tall, tile, .07f); }
 
         private static void Shade(Material m) { float b = Mathf.Clamp(Plugin.BloodBright.Value * 2f, .25f, 2f); m.SetColor("_Color", new Color(b, b, b, 1f)); }
-        internal static void Shade() { if (_dry != null && _dry.M != null) foreach (Sheet s in new[] { _floor, _dry, _big, _film, _trail, _wet, _pool, _core }) Shade(s.M); }
+        internal static void Shade() { if (_dry != null && _dry.M != null) foreach (Sheet s in new[] { _floor, _dry, _big, _film, _trail, _wet, _smear, _pool, _core }) if (s != null) Shade(s.M); }
 
-        internal static void Forget() { _flows.Clear(); _puddles.Clear(); _soaked.Clear(); _wetFloor.Clear(); _floorPuddles.Clear(); _gulps.Clear(); _free.Clear(); _due.Clear(); _film = _trail = _big = _floor = _pool = _core = _dry = _wet = null; }
+        internal static void Forget() { _flows.Clear(); _puddles.Clear(); _soaked.Clear(); _wetFloor.Clear(); _floorPuddles.Clear(); _gulps.Clear(); _free.Clear(); _due.Clear(); _film = _trail = _big = _floor = _smear = _pool = _core = _dry = _wet = null; }
 
         /// One of the pictures on a sheet, four to a row. Not one that was used just before.
         private static Vector4 Pick(Sheet s, int first, int count, int size)
@@ -544,7 +595,19 @@ namespace OpusFX
         private static void Fill(Il2CppSystem.Collections.Generic.List<UnityEngine.Vector4> l, int k, Vector4 v) { if (k + 24 > l.Count) throw new ArgumentOutOfRangeException("k"); new Il2CppStructArray<UnityEngine.Vector4>(l._items.Pointer).AsSpan().Slice(k, 24).Fill(v); }
         private static int Slot(Sheet s) { int i = s.Next; s.Next = (i + 1) % s.Count; return i; }
 
+        private static int _smeared;
+        /// Blood that somebody drags himself through: one piece of the trail, from here to there, this wide in metres.
+        internal static void Smear(RaycastHit hit, Vector3 along, float wide, float length)
+        {
+            if (!Works || _smear == null || hit.normal.y < .6f || !Holds(hit)) return;
+            Vector3 n = hit.normal, down = Vector3.ProjectOnPlane(along, n); if (down.sqrMagnitude < .0001f) return; down = Quaternion.AngleAxis(Any(-7f, 7f), n) * down.normalized;
+            int k = _smeared++ % 4; const float e = .0008f; float x = k * .25f; var tile = new Vector4(x + e, e, x + .25f - e, 1f - e); if (Any(0f, 1f) < .5f) { tile = new Vector4(tile.z, tile.y, tile.x, tile.w); } // mirrored, so no two look the same
+            // His blood fills about two thirds of the picture.
+            Put(_smear, Slot(_smear), hit.point, n, down, wide * .5f / .64f, length * .5f, tile, .08f);
+        }
+
         // ---- what comes out of a wound
+
 
         /// Blood that leaves a body along with the bullet. power 1 = a good 5.56 through the chest.
         internal static void Burst(Vector3 at, Vector3 dir, float power, bool head)
@@ -699,7 +762,7 @@ namespace OpusFX
                     // Enough here already. It runs together, and more of it only makes the puddle bigger.
                     Puddle has = null; foreach (Puddle p in _floorPuddles) if (Mathf.Abs(p.P.y - hit.point.y) < .1f && (p.P - hit.point).sqrMagnitude < .20f) { has = p; break; }
                     if (has != null) { if (has.Want < .62f) { has.Want += half * .035f; has.Rest = Time.time + 4f; if (!_puddles.Contains(has)) _puddles.Add(has); } return; }
-                    if (_floorPuddles.Count < 24 && n.y > .9f && Holds(hit)) { int had = _puddles.Count; Pool(hit, Any(.26f, .38f), Any(1.6f, 3f)); if (_puddles.Count > had) _floorPuddles.Add(_puddles[_puddles.Count - 1]); }
+                    if (_floorPuddles.Count < 24 && n.y > .9f && Holds(hit)) { int had = _poured; Pool(hit, Any(.26f, .38f), Any(1.6f, 3f)); if (_poured > had) _floorPuddles.Add(_puddles[_puddles.Count - 1]); }
                     return;
                 }
                 _wetFloor.Enqueue(new Vector4(hit.point.x, hit.point.y, hit.point.z, half * half * (kind == Big ? 1.5f : 2.2f))); if (_wetFloor.Count > 140) _wetFloor.Dequeue();
@@ -746,14 +809,16 @@ namespace OpusFX
         {
             foreach (Puddle p in _puddles)
                 if (Mathf.Abs(p.P.y - w.Foot.y) < .1f && (p.P - w.Foot).sqrMagnitude < (p.Want + .10f) * (p.Want + .10f))
-                { p.Want = Mathf.Min(.55f, Mathf.Sqrt(p.Want * p.Want + .0085f)); p.P = Vector3.Lerp(p.P, w.Foot + w.N * p.Want * .3f, .12f); p.Rest = Time.time + 6f; p.Slow = 5f; return; }
+                { if (p.Born > 0f || p.Want > .55f) return; // the pool of a body: it is much bigger already, and stays where it is
+                  p.Want = Mathf.Min(.55f, Mathf.Sqrt(p.Want * p.Want + .0085f)); if (p.Size < .05f) p.P = Vector3.Lerp(p.P, w.Foot + w.N * p.Want * .3f, .12f); p.Rest = Time.time + 6f; p.Slow = 5f; return; }
             Spread(w.Foot, Vector3.up, Any(.09f, .15f), 5f);
         }
 
         private static void Spread(Vector3 at, Vector3 n, float want, float slow)
         {
-            _poured++; _puddles.Add(new Puddle { Slot = Slot(_pool), P = at, N = n, Down = Aside(n), Want = want, Size = .02f, Round = Any(.85f, 1.12f), Slow = slow, Rest = Time.time + slow * 2f, Tile = Pick(_pool, 0, 12, 512) });
-            if (_puddles.Count > 100) _puddles.RemoveAt(0);
+            int slot = Slot(_pool); _puddles.RemoveAll(x => x.Slot == slot); // who had this place before must not draw there any more, or the two take turns
+            _poured++; _puddles.Add(new Puddle { Slot = slot, P = at, N = n, Down = Aside(n), Want = want, Size = .02f, Round = Any(.85f, 1.12f), Slow = slow, Rest = Time.time + slow * 2f, Tile = Pick(_pool, 0, 12, 512) });
+            if (_puddles.Count > 200) _puddles.RemoveAt(0);
         }
 
         /// How much of its picture every pool fills, as the width of a circle just as big. Without it "one metre" would be anything.
@@ -763,7 +828,7 @@ namespace OpusFX
         /// The pool of somebody who bleeds out, so many metres wide in the end.
         internal static object Bleed(RaycastHit hit, float metres, bool kid = false)
         {
-            int had = _puddles.Count; Pool(hit, .5f, 20f); if (_puddles.Count <= had && had < 100) return null;
+            int had = _poured; Pool(hit, .5f, 20f); if (_poured == had) return null;
             Puddle p = _puddles[_puddles.Count - 1]; if (p.Born > 0f) return null; int i = Mathf.RoundToInt(p.Tile.x * 4f) + 4 * Mathf.RoundToInt((1f - p.Tile.w) * 3f);
             p.Fill = Fills[Mathf.Clamp(i, 0, 11)]; p.Want = metres * .5f / p.Fill; p.Born = Time.time; p.Rest = Time.time + Full; p.From = 0f; p.Turn = _poured; if (kid) return p;
             // Two smaller ones that start later and to the side: together they never look like one round blot.
@@ -791,12 +856,12 @@ namespace OpusFX
         /// More blood into a pool that is there already. False when it is too far away by now, or its place was given to a newer one.
         internal static bool More(object pool, float metres, Vector3 from)
         {
-            Puddle p = pool as Puddle; if (p == null || !Works || _pool == null || _poured - p.Turn > 95 || Vector3.ProjectOnPlane(from - p.P, p.N).sqrMagnitude > .25f) return false;
+            Puddle p = pool as Puddle; if (p == null || !Works || _pool == null || _poured - p.Turn > 220 || Vector3.ProjectOnPlane(from - p.P, p.N).sqrMagnitude > .25f) return false;
             float want = metres * .5f / p.Fill; if (want <= p.Want) return true;
             if (p.Kids != null) foreach (Puddle q in p.Kids) { q.From = q.Size; q.Want *= want / p.Want; q.Born = Time.time; q.Rest = Time.time + Full; if (!_puddles.Contains(q)) _puddles.Add(q); }
             p.From = p.Size; p.Want = want; p.Born = Time.time; p.Rest = Time.time + Full; if (!_puddles.Contains(p)) _puddles.Add(p); return true;
         }
-        private static int _poured; // every pool takes a place, after 110 of them the first place is used again
+        private static int _poured; // every pool takes a place, after 240 of them the first place is used again
 
         /// A pool that spreads slowly.
         internal static void Pool(RaycastHit hit, float size, float seconds)
@@ -819,7 +884,7 @@ namespace OpusFX
         internal static void Tick()
         {
             for (int i = 0; i < 18 && _gulps.Count > 0; i++) { Gulp g = _gulps.Dequeue(); Throw(g.At, g.V, 1.1f, g.Kind, g.Size, g.Runs); }
-            if (_dry == null || (_due.Count == 0 && _flows.Count == 0 && _puddles.Count == 0 && !_dry.Dirty && !_big.Dirty && !_floor.Dirty && !_pool.Dirty && !_film.Dirty && !_trail.Dirty && !_wet.Dirty && !_core.Dirty)) return;
+            if (_dry == null || (_due.Count == 0 && _flows.Count == 0 && _puddles.Count == 0 && !_dry.Dirty && !_big.Dirty && !_floor.Dirty && !_pool.Dirty && !_film.Dirty && !_trail.Dirty && !_wet.Dirty && !_core.Dirty && (_smear == null || !_smear.Dirty))) return;
             if (!Ready() || _dry == null) return;
             for (int i = _due.Count - 1; i >= 0; i--) if (Time.time >= _due[i].At) { Due d = _due[i]; _due.RemoveAt(i); Land(d.Hit, d.Dir, d.Size, d.Kind, d.Runs); }
             for (int i = _flows.Count - 1; i >= 0; i--)
@@ -843,7 +908,7 @@ namespace OpusFX
                 if (Mathf.CeilToInt(old * 700f) != Mathf.CeilToInt(p.Size * 700f)) PutPool(p.Slot, p.P, p.N, p.Down, p.Size, p.Size * p.Round, p.Tile);
                 if (Time.time > p.Rest && p.Want - p.Size < .006f) _puddles.RemoveAt(i);
             }
-            foreach (Sheet s in new[] { _floor, _dry, _big, _film, _trail, _wet, _pool, _core }) if (s.Dirty && Time.unscaledTime >= s.Sent) { s.Dirty = false; s.Sent = Time.unscaledTime + (s == _wet || s == _pool || s == _core ? .025f : .05f); s.Mesh.UpdateInnerMesh(); }
+            foreach (Sheet s in new[] { _floor, _dry, _big, _film, _trail, _wet, _smear, _pool, _core }) if (s != null && s.Dirty && Time.unscaledTime >= s.Sent) { s.Dirty = false; s.Sent = Time.unscaledTime + (s == _wet || s == _pool || s == _core ? .025f : .05f); s.Mesh.UpdateInnerMesh(); }
         }
     }
 
@@ -914,6 +979,8 @@ namespace OpusFX
             { Limb.LeftArm, new Fit { Model = "arm", Holder = "Base HumanLUpperarm", At = new Vector3(-0.2845f, -0.0000f, 0.0000f), Turn = Q(0.6741f, -0.6741f, -0.2134f, -0.2134f), LooseAt = new Vector3(-0.0040f, -0.0000f, 0.0000f), LooseTurn = Q(0.6727f, -0.6727f, -0.2179f, -0.2179f), Size = 0.85f, Back = 0.012f } },
             { Limb.LeftLeg, new Fit { Model = "leg", Holder = "Base HumanPelvis", At = new Vector3(0.0561f, 0.0150f, 0.0909f), Turn = Q(0.4971f, 0.4958f, 0.5601f, -0.4397f), LooseAt = new Vector3(-0.0620f, 0.0000f, 0.0000f), LooseTurn = Q(-0.4815f, 0.4815f, 0.5178f, 0.5178f), Size = 0.75f, Back = 0f } },
             { Limb.LeftShin, new Fit { Model = "leg", Holder = "Base HumanLThigh2", At = new Vector3(-0.2081f, 0.0000f, 0.0000f), Turn = Q(-0.4801f, 0.4801f, 0.5191f, 0.5191f), LooseAt = new Vector3(-0.0120f, -0.0000f, -0.0000f), LooseTurn = Q(-0.4785f, 0.4785f, 0.5206f, 0.5206f), Size = 0.5f, Back = 0.012f } },
+            { Limb.LeftHand, new Fit { Model = "arm", Holder = "Base HumanLForearm3", At = new Vector3(-0.0717f, 0f, 0f), Turn = Q(0.6741f, -0.6741f, -0.2134f, -0.2134f), LooseAt = new Vector3(-0.0040f, 0f, 0f), LooseTurn = Q(0.6727f, -0.6727f, -0.2179f, -0.2179f), Size = 0.5f, Back = 0.008f } },
+            { Limb.RightHand, new Fit { Model = "arm", Holder = "Base HumanRForearm3", At = new Vector3(-0.0717f, 0f, 0f), Turn = Q(-0.2124f, 0.2124f, 0.6745f, 0.6745f), LooseAt = new Vector3(-0.0040f, 0f, 0f), LooseTurn = Q(-0.2168f, 0.2168f, 0.6730f, 0.6730f), Size = 0.5f, Back = 0.008f } },
             { Limb.RightArm, new Fit { Model = "arm", Holder = "Base HumanRUpperarm", At = new Vector3(-0.2845f, -0.0000f, 0.0000f), Turn = Q(-0.2124f, 0.2124f, 0.6745f, 0.6745f), LooseAt = new Vector3(-0.0040f, -0.0000f, 0.0000f), LooseTurn = Q(-0.2168f, 0.2168f, 0.6730f, 0.6730f), Size = 0.85f, Back = 0.012f } },
             { Limb.RightLeg, new Fit { Model = "leg", Holder = "Base HumanPelvis", At = new Vector3(0.0561f, 0.0150f, -0.0909f), Turn = Q(0.5601f, 0.4397f, 0.4971f, -0.4958f), LooseAt = new Vector3(-0.0620f, 0.0000f, -0.0000f), LooseTurn = Q(0.5178f, -0.5178f, -0.4815f, -0.4815f), Size = 0.75f, Back = 0f } },
             { Limb.RightShin, new Fit { Model = "leg", Holder = "Base HumanRThigh2", At = new Vector3(-0.2081f, 0.0000f, -0.0000f), Turn = Q(0.5191f, -0.5191f, -0.4801f, -0.4801f), LooseAt = new Vector3(-0.0120f, 0.0000f, -0.0000f), LooseTurn = Q(-0.5206f, 0.5206f, 0.4785f, 0.4785f), Size = 0.5f, Back = 0.012f } },
@@ -3863,16 +3930,16 @@ namespace OpusFX
         internal int HeadStage, NextFor; internal Prep Next; internal float HeadAt = -9f, HeadLate; internal Vector3 HeadPush; internal readonly List<GameObject> Inside = new List<GameObject>();
         internal readonly Dictionary<Limb, float> LegAt = new Dictionary<Limb, float>(); // when it was decided how much of a leg goes
         internal readonly List<Severed> Pending = new List<Severed>();
-        internal float Metres, Drained; internal int Moves; internal object Puddle; internal Transform Wound; internal bool Standing, Up, Air, Own, Tall, Finished; internal float Limp = Time.time, CalmSince = Time.time, NextSink; internal Vector3 Tip; internal Rigidbody[] Heavy; internal int Saves; internal float NextAir, Born = Time.time, HalvedAt = -9f; internal float HeldUntil, FastUntil, SlowUntil, AwakeSince, AwakeUntil;
+        internal float Metres, Drained; internal int Moves; internal object Puddle; internal Transform Wound; internal bool Standing, Up, Air, Own, Tall, Finished; internal float Limp = Time.time, CalmSince = Time.time, NextSink, NextWall, AtWall, TallSince, NextSwing, Quiet; internal int Swings; internal int BareAt, Luck; internal bool Crawls; internal float CrawlAt = -9f; internal Vector3 PoolHips, Tip; internal Rigidbody[] Heavy; internal int Saves; internal float NextAir, Born = Time.time, HalvedAt = -9f; internal float HeldUntil, FastUntil, SlowUntil, AwakeSince, AwakeUntil;
         internal bool WantHelmet; internal Vector3 HelmetDir;
-        internal Piece Helmet; internal Slot HelmetSlot; internal Item HelmetItem;
+        internal Share Share; internal readonly List<Shared.Cut> Untold = new List<Shared.Cut>(); internal Piece Helmet; internal Slot HelmetSlot; internal Item HelmetItem;
     }
 
     /// A chest or belly that was torn open. It grows with every hit.
     internal class Cavity { internal Hole First, Waiting; internal float Wide; internal int Hits; internal readonly List<GameObject> Edge = new List<GameObject>(); }
 
     /// On its way to being torn in two.
-    internal class Half { internal Vector3 From; internal float Power, Until; internal Slice Slice; internal bool Apart; }
+    internal class Half { internal Vector3 From; internal float Power, Until; internal Slice Slice; internal bool Apart; internal Transform Top; internal readonly Dictionary<string, Transform> Above = new Dictionary<string, Transform>(), Below = new Dictionary<string, Transform>(); }
 
     /// A body that still has some muscle left. It holds the pose it died in, tries to keep its hips over its feet, takes steps to catch itself,
     /// and loses all of that within a second or two. Tuned in a simulation of Tarkov's own skeleton.
@@ -3941,7 +4008,7 @@ namespace OpusFX
             }
         }
         internal string ArmsText { get { return (_sprint ? ", runs on" : "") + (!_arms ? "" : (_wants[0] && _wants[1] ? ", both hands to the wound" : _main >= 0 ? ", " + (_main == 0 ? "left" : "right") + " hand to the wound" : ", arms free")); } }
-        private float _t, _nextCare, _wait = .12f;
+        private bool _overEdge; private float _t, _nextCare, _wait = .12f;
         private int _last, _stepping = -1; private readonly bool _midStride;
         private Vector3 _before; private float _went; private float _hitUntil = .06f, _lostAt = -1f; private int _hits; private readonly float _power;
         internal string Ended { get { return (_tried > 0f ? ", hands on the wound " + (100f * _onIt / _tried).ToString("0") + "% of the time" : "") + (_dropped >= 0f ? ", dropped the gun at " + _dropped.ToString("0.00") + " s" : _reachFor != null && _reachFor.Hands.Busy(1) ? ", still has the gun" : "") + (_midStride ? ", caught in mid-stride" : "") + (_lostAt >= 0f ? ", balance lost at " + _lostAt.ToString("0.0") + " s" : "") + ", " + _went.ToString("0.0") + " m" + (_hits > 0 ? ", hit " + _hits + "x while falling" : ""); } }
@@ -3974,7 +4041,9 @@ namespace OpusFX
                 if (size > most)
                 {
                     Vector3 cut = shove * (1f - most / size);
-                    foreach (Rigidbody r in _rb) { r.velocity = com - cut + Vector3.ClampMagnitude((r.velocity - com) * .1f, .5f); r.angularVelocity *= .2f; }
+                    // Murphy is hit all the time. Calmed down after every bullet he would stand there like a statue, so only the shove goes and the rest shakes him.
+                    if (!Muscle.Off && Murphy) { foreach (Rigidbody r in _rb) { Vector3 own = Vector3.ClampMagnitude(r.velocity - com, 2.6f); r.velocity = com - cut + own; r.angularVelocity = Vector3.ClampMagnitude(r.angularVelocity, 9f); } }
+                    else if (!Muscle.Off) foreach (Rigidbody r in _rb) { r.velocity = com - cut + Vector3.ClampMagnitude((r.velocity - com) * .1f, .5f); r.angularVelocity *= .2f; }
                     com -= cut;
                 }
             }
@@ -3984,7 +4053,7 @@ namespace OpusFX
 
         private class Leg
         {
-            internal Transform Foot, Hip; internal Rigidbody Calf; internal bool Bad;
+            internal Transform Foot, Hip; internal Rigidbody Calf; internal bool Bad, Void; // Void: there is nothing under this foot
             internal Vector3 Plant, From, To; internal float Lift, Began;
         }
 
@@ -4065,7 +4134,7 @@ namespace OpusFX
                 if (!b.Bones.TryGetValue("Base Human" + side + "Foot", out Transform foot) || foot == null) { Ready = false; Why = "no foot"; return; }
                 var leg = _legs[k] = new Leg { Foot = foot, Hip = _rb[8 + k].transform, Calf = _rb[10 + k], Bad = side == bad || _off[8 + k] || _off[10 + k] };
                 leg.Plant = foot.position;
-                if (!Floor(foot.position, out float y)) { leg.Lift = .09f; continue; }
+                if (!Floor(foot.position, out float y)) { leg.Lift = .09f; leg.Void = true; continue; }
                 float above = foot.position.y - y;
                 leg.Lift = above > .35f ? .1f : Mathf.Clamp(above, .05f, .16f);
                 if (!leg.Bad && above > .16f && above > highest) { highest = above; air = k; airFloor = y; }
@@ -4101,8 +4170,9 @@ namespace OpusFX
                 int hand = _reachFor.Nearest; if (_palms[hand] == null) hand = _reachFor.Hurt >= 0 ? -1 : 1 - hand;
                 if (hand >= 0 && _palms[hand] != null)
                 {
-                    _main = hand; _wants[hand] = true;
-                    if (_reachFor.Hurt < 0 && _palms[1 - hand] != null) _wants[1 - hand] = _reachFor.OnTrunk;
+                    if (murphy) hand = -1; // his arms have to fly
+                    if (hand >= 0) {_main = hand; _wants[hand] = true;
+                    if (_reachFor.Hurt < 0 && _palms[1 - hand] != null) _wants[1 - hand] = _reachFor.OnTrunk; }
                 }
             }
             // The gun: he drops it when he needs that hand, and mostly also when he does not.
@@ -4172,12 +4242,12 @@ namespace OpusFX
                     // The elbow stays beside the ribs.
                     Vector3 elbow = fore.transform.position, beside = shoulder + o * .1f + front * .08f - Vector3.up * .24f;
                     Vector3 guide = Vector3.ClampMagnitude((beside - elbow) * 160f - 6f * (upper.GetPointVelocity(elbow) - with), 30f) * (upper.mass * .6f * tired);
-                    upper.AddForceAtPosition(guide, elbow); _rb[Chest].AddForce(guide * -.9f);
+                    upper.PushAt(guide, elbow); _rb[Chest].Push(guide * -.9f);
                 }
-                fore.AddForceAtPosition(pull, hand); _rb[Chest].AddForce(pull * -.8f);
+                fore.PushAt(pull, hand); _rb[Chest].Push(pull * -.8f);
                 Vector3 carry = Vector3.up * (9.81f * .95f * power);
-                upper.AddForce(carry * upper.mass); fore.AddForce(carry * fore.mass);
-                _rb[Chest].AddForce(carry * (-.6f * (upper.mass + fore.mass)));
+                upper.Push(carry * upper.mass); fore.Push(carry * fore.mass);
+                _rb[Chest].Push(carry * (-.6f * (upper.mass + fore.mass)));
             }
         }
 
@@ -4188,7 +4258,7 @@ namespace OpusFX
         private Vector3 Standing()
         {
             Vector3 sum = Vector3.zero; int n = 0;
-            foreach (Leg l in _legs) if (!l.Bad) { sum += l.Foot.position; n++; }
+            foreach (Leg l in _legs) if (!l.Bad && !l.Void) { sum += l.Foot.position; n++; }
             return n > 0 ? sum / n : _rb[Pelvis].worldCenterOfMass;
         }
 
@@ -4197,6 +4267,13 @@ namespace OpusFX
             bool hit = Physics.Raycast(at + Vector3.up * .5f, Vector3.down, out RaycastHit h, 1.4f, _solid);
             y = hit ? h.point.y : at.y - .1f;
             return hit;
+        }
+
+        /// A floor this foot can come down on from where it was. Looks around a little too: gratings have holes, steps have edges.
+        private bool Ground(Vector3 at, float was, out float y)
+        {
+            for (int i = 0; i < 5; i++) if (Floor(at + new Vector3(i == 1 ? .07f : i == 2 ? -.07f : 0f, 0f, i == 3 ? .07f : i == 4 ? -.07f : 0f), out y) && Mathf.Abs(y - was) < .45f) return true;
+            y = was; return false;
         }
 
         private static float Smooth(float x) { return Mathf.SmoothStep(0f, 1f, x); }
@@ -4208,7 +4285,7 @@ namespace OpusFX
             if (Body.Corpse == null || Body.Corpse.Ragdoll == null) return false;
             if (_t >= _nextCare) { _nextCare = _t + .1f; if (!Bodies.Revive(Body, "while he staggers")) return false; }
             foreach (Rigidbody r in _rb) if (r == null) return false; else if (r.isKinematic) { if (!Bodies.Revive(Body, "while he staggers")) return false; break; }
-            _t += dt;
+            _t += dt; if (Murphy && Body.Share != null && Body.Share.Pulled) _lastHit = _t; // somebody else keeps him dancing
             float soft = Mathf.Min(1f, .02f / dt); // slow computers take long steps, and stiff legs would start to shake
             bool kept = Kept;
             if (kept) _time = _t + 1.35f; // the end stays just out of reach
@@ -4227,13 +4304,13 @@ namespace OpusFX
                 {
                     // Murphy takes hit after hit: the more he is bent already, the less the next one twists him.
                     Vector3 kick = _kick * (kept ? .6f / Mathf.Max(1f, _power) * Smooth(((_rb[Chest].rotation * _upChest).y - .72f) / .2f) : 1f);
-                    _rb[Chest].AddTorque(kick, ForceMode.Acceleration); _rb[Pelvis].AddTorque(kick * -.35f, ForceMode.Acceleration);
-                    if (!_off[3]) _rb[3].AddTorque(kick * .5f, ForceMode.Acceleration);
+                    _rb[Chest].Twist(kick, ForceMode.Acceleration); _rb[Pelvis].Twist(kick * -.35f, ForceMode.Acceleration);
+                    if (!_off[3]) _rb[3].Twist(kick * .5f, ForceMode.Acceleration);
                     for (int k = 0; k < 2; k++)
                     {
                         if (_off[6 + k] || _holds[k]) continue;
                         Vector3 thrown = _throw[k] * (_rb[6 + k].mass * .4f);
-                        _rb[6 + k].AddForce(thrown); _rb[Chest].AddForce(thrown * -.6f);
+                        _rb[6 + k].Push(thrown); _rb[Chest].Push(thrown * -.6f);
                     }
                 }
             }
@@ -4254,8 +4331,8 @@ namespace OpusFX
                 float m = axis.magnitude;
                 Vector3 err = m < 1e-5f ? Vector3.zero : axis * (2f * Mathf.Atan2(m, e.w) / m);
                 Vector3 acc = Vector3.ClampMagnitude(220f * k * err - 20f * Mathf.Sqrt(k) * (_rb[i].angularVelocity - _rb[p].angularVelocity), 250f);
-                _rb[i].AddTorque(acc, ForceMode.Acceleration);
-                _rb[p].AddTorque(-acc * Mathf.Min(1f, _inertia[i] / _inertia[p]), ForceMode.Acceleration);
+                _rb[i].Twist(acc, ForceMode.Acceleration);
+                _rb[p].Twist(-acc * Mathf.Min(1f, _inertia[i] / _inertia[p]), ForceMode.Acceleration);
             }
             _wince *= Mathf.Exp(-7f * dt);
             if (_t > _nextWince) { _wince = UnityEngine.Random.Range(-.3f, .3f); _nextWince = _t + UnityEngine.Random.Range(.3f, .7f); }
@@ -4269,25 +4346,27 @@ namespace OpusFX
                 Leg l = _legs[k];
                 bool moving = _stepping == k;
                 float above = l.Foot.position.y - (l.Plant.y - l.Lift);
-                if (l.Bad || above > (moving ? .6f : .24f) || above < -.4f) continue;
+                if (l.Bad || l.Void || above > (moving ? .6f : .24f) || above < -.4f) continue;
                 // A foot on its way counts for where it is by now, not for where it left.
                 if (moving) { Vector3 at = Vector3.Lerp(l.From, l.To, Smooth((_t - l.Began) / _stepTime)); at.y = l.To.y; mid += at; }
                 else mid += l.Plant;
                 feet++;
             }
+            float ground = 0f;
             // Murphy hangs on invisible strings: with both feet off he still knows where the floor is.
-            if (feet == 0 && kept && Floor(pelvis + Vector3.down * .5f, out float ground)) { mid = new Vector3(pelvis.x, ground + .09f, pelvis.z); feet = 1; }
+            bool under = kept && Floor(pelvis + Vector3.down * .5f, out ground);
+            if (feet == 0 && under) { mid = new Vector3(pelvis.x, ground + .09f, pelvis.z); feet = 1; }
             if (feet == 0) { if (_lostAt < 0f) _lostAt = _t; return true; }
             Vector3 off = Flat(pelvis - mid / feet);
             float hold = life * (1f - Smooth((off.magnitude - .28f - (_sprint && _crash < 0f ? .3f : 0f) - .12f * Press - (stagger ? .15f * Mathf.Max(0f, 1f - _t / .6f) : 0f)) / .3f));
-            if (kept) hold = Mathf.Max(hold, .8f);
+            if (under) hold = Mathf.Max(hold, .8f);
             if (hold <= .001f) { if (_lostAt < 0f) _lostAt = _t; return true; }
 
             float height = _style == Style.Crumple ? 1f - .55f * Smooth(x) : _style == Style.Leg ? 1f - .45f * Smooth(x) : .93f - .3f * Smooth(ending) - _dip - (_crash > 0f ? .3f * Smooth(ending) : 0f);
             float floor = mid.y / feet - .09f, target = floor + (_height - floor) * height;
             float az = Mathf.Clamp(60f * (target - pelvis.y) - 11f * _rb[Pelvis].velocity.y, -6f, 12f);
             Vector3 up = Vector3.up * (_mass * (9.81f * .92f + az) * hold);
-            _rb[Pelvis].AddForce(up * .55f); _rb[Chest].AddForce(up * .45f);
+            _rb[Pelvis].Push(up * .55f); _rb[Chest].Push(up * .45f);
             Upright(Pelvis, _folds ? Tip(_upPelvis, _frontHip, Fold * .4f) : _upPelvis, x, hold); Upright(Chest, Bowed, x, hold);
 
             if (stagger) LookForWall(pelvis);
@@ -4314,14 +4393,14 @@ namespace OpusFX
                 // The back: chest kept over the hips, pushing off against them.
                 Vector3 bend = Flat(_rb[Chest].worldCenterOfMass - pelvis) - _chestOff * Mathf.Max(0f, 1f - x) - _lean * (.1f * x) - (_folds ? Flat(_rb[Chest].rotation * _front) * (.2f * Mathf.Sin(Fold * Mathf.Deg2Rad)) : Vector3.zero);
                 Vector3 push = Vector3.ClampMagnitude(bend * -180f - Flat(_rb[Chest].velocity - _rb[Pelvis].velocity) * 13f, 22f) * (_mass * .55f * hold);
-                _rb[Chest].AddForce(push); _rb[Pelvis].AddForce(-push);
+                _rb[Chest].Push(push); _rb[Pelvis].Push(-push);
             }
             if (stagger)
             {
                 Vector3 a = Vector3.ClampMagnitude((want - speed) * 9f, 11f) * (hold * _mass);
-                _rb[Pelvis].AddForce(a * .5f); _rb[Chest].AddForce(a * .4f);
+                _rb[Pelvis].Push(a * .5f); _rb[Chest].Push(a * .4f);
             }
-            else _rb[Pelvis].AddForce(Vector3.ClampMagnitude((want - speed) * 4f - off * 8f, 6f) * (hold * _mass * .4f));
+            else _rb[Pelvis].Push(Vector3.ClampMagnitude((want - speed) * 4f - off * 8f, 6f) * (hold * _mass * .4f));
 
             // And the feet try to catch up.
             if (stagger && _stepping < 0 && _t > _wait && hold > .25f)
@@ -4341,13 +4420,15 @@ namespace OpusFX
                     l.From = l.Plant; l.Began = _t; _stepping = k;
                     l.To = pelvis + Flat(l.Hip.position - _rb[Pelvis].transform.position) * 1.1f + speed * .36f + new Vector3(UnityEngine.Random.Range(-.05f, .05f), 0f, UnityEngine.Random.Range(-.05f, .05f));
                     l.To.y = l.Plant.y;
-                    if (Floor(l.To, out float y) && Mathf.Abs(y + l.Lift - l.Plant.y) < .45f) l.To.y = y + l.Lift;
+                    // Past the edge of a roof or a platform he steps into nothing, and down he goes.
+                    l.Void = !Ground(l.To, l.Plant.y - l.Lift, out float y); l.To.y = y + l.Lift; if (l.Void && !_overEdge) { _overEdge = true; if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Stepped over an edge"); }
                 }
             }
             for (int k = 0; k < 2; k++)
             {
                 Leg l = _legs[k];
                 if (l.Bad) continue;
+                if (l.Void && _stepping != k) continue;
                 Vector3 to = l.Plant;
                 if (_stepping == k)
                 {
@@ -4357,7 +4438,7 @@ namespace OpusFX
                 }
                 Vector3 foot = l.Foot.position;
                 Vector3 acc = Vector3.ClampMagnitude((to - foot) * ((stagger ? 900f : 320f) * soft * soft) - (stagger ? 48f : 26f) * soft * l.Calf.GetPointVelocity(foot), stagger ? 260f : 70f) * hold;
-                l.Calf.AddForceAtPosition(acc * (l.Calf.mass * .8f), foot);
+                l.Calf.PushAt(acc * (l.Calf.mass * .8f), foot);
                 if (stagger && _stepping == k)
                 {
                     // The knee leads the way.
@@ -4365,7 +4446,7 @@ namespace OpusFX
                     Vector3 hip = l.Hip.position, knee = l.Calf.transform.position;
                     Vector3 lead = hip + Vector3.ClampMagnitude(Flat(l.To - hip), .45f) * .6f + Vector3.down * .36f;
                     Vector3 lift = Vector3.ClampMagnitude((lead - knee) * 150f - 10f * (thigh.GetPointVelocity(knee) - _rb[Pelvis].velocity), 60f) * (thigh.mass * .8f * hold);
-                    thigh.AddForceAtPosition(lift, knee); _rb[Pelvis].AddForce(lift * -.6f);
+                    thigh.PushAt(lift, knee); _rb[Pelvis].Push(lift * -.6f);
                 }
             }
 
@@ -4394,7 +4475,7 @@ namespace OpusFX
             float hard = Mathf.Clamp01(into / 3.5f);
             // One shoulder takes it: the chest turns, the head whips on.
             float turn = Vector3.Dot(Vector3.Cross(way, _wallN), Vector3.up); turn = Mathf.Abs(turn) > .1f ? Mathf.Sign(turn) : UnityEngine.Random.value < .5f ? -1f : 1f;
-            _rb[Chest].AddTorque(Vector3.up * (turn * 9f * hard), ForceMode.VelocityChange); if (!_off[3]) _rb[3].AddForce(way * (1.6f * hard), ForceMode.VelocityChange);
+            _rb[Chest].Twist(Vector3.up * (turn * 9f * hard), ForceMode.VelocityChange); if (!_off[3]) _rb[3].Push(way * (1.6f * hard), ForceMode.VelocityChange);
             _whip = _wallN * (.25f * hard); _dip = Mathf.Max(_dip, .12f * hard); _nextLurch = _t + .8f; _kickUntil = _t;
             if (_main >= 0) _wants[1 - _main] = false; // the other hand goes to the wall
             _time = Mathf.Min(Mathf.Max(_time, _t + .9f), _t + UnityEngine.Random.Range(1.1f, 1.7f)); Stopped = "ran into a wall at " + speed.ToString("0.0") + " m/s";
@@ -4418,27 +4499,30 @@ namespace OpusFX
             Vector3 target = (Vector3.up + _lean * ((_style == Style.Leg ? .15f : .35f) * x) + sway * (_sprint && _crash < 0f ? .5f : 1f) - _wallN * (.2f * Press)).normalized;
             bool kept = Kept;
             Vector3 acc = Vector3.Cross(_rb[i].rotation * localUp, target) * (kept ? 420f : _style == Style.Stagger ? 230f : 140f) - (kept ? 24f : 15f) * _rb[i].angularVelocity;
-            _rb[i].AddTorque(Vector3.ClampMagnitude(acc * hold, kept ? 450f : 260f), ForceMode.Acceleration);
+            _rb[i].Twist(Vector3.ClampMagnitude(acc * hold, kept ? 450f : 260f), ForceMode.Acceleration);
         }
     }
 
     /// The sounds made for this mod, and how loud each one is from moment to moment, so the body can move with it.
     internal class Sound
     {
-        internal AudioClip Clip; internal float[] Beat; internal float Length, Pitch;
-        private static Dictionary<string, Sound> _all;
+        internal AudioClip Clip; internal float[] Beat, Data; internal int Rate; internal float Length, Pitch;
+        private static Dictionary<string, Sound> _all, _old;
 
         internal static Sound Get(string name)
         {
-            if (_all == null) Load();
+            if (_all == null) _all = Load("sounds.bin");
             return _all.TryGetValue(name, out Sound s) ? s : null;
         }
 
-        internal static void Warm() { if (_all == null) Load(); }
-        private static void Load()
+        /// The way they were before 5.6.
+        internal static Sound Old(string name) { if (_old == null) _old = Load("oldsounds.bin"); return _old.TryGetValue(name, out Sound s) ? s : null; }
+
+        internal static void Warm() { if (_all == null) _all = Load("sounds.bin"); if (Plugin.OldSounds.Value) Old("B1"); }
+        private static Dictionary<string, Sound> Load(string from)
         {
-            _all = new Dictionary<string, Sound>();
-            using (var r = new BinaryReader(typeof(Sound).Assembly.GetManifestResourceStream("sounds.bin")))
+            var all = new Dictionary<string, Sound>();
+            using (var r = new BinaryReader(typeof(Sound).Assembly.GetManifestResourceStream(from)))
             {
                 int count = r.ReadInt32(), rate = r.ReadInt32(), step = rate / 50;
                 for (int i = 0; i < count; i++)
@@ -4447,7 +4531,7 @@ namespace OpusFX
                     float pitch = r.ReadSingle();
                     var data = new float[r.ReadInt32()];
                     for (int k = 0; k < data.Length; k++) data[k] = r.ReadInt16() / 32768f;
-                    var s = new Sound { Pitch = pitch, Length = data.Length / (float)rate, Clip = AudioClip.Create("OpusFX " + name, data.Length, 1, rate, false) };
+                    var s = new Sound { Pitch = pitch, Data = data, Rate = rate, Length = data.Length / (float)rate, Clip = AudioClip.Create("OpusFX " + name, data.Length, 1, rate, false) };
                     s.Clip.SetData(data, 0); s.Clip.hideFlags = HideFlags.DontUnloadUnusedAsset;
                     var raw = new float[data.Length / step];
                     for (int k = 0; k < raw.Length; k++) { float sum = 0f; for (int j = 0; j < step; j++) sum += data[k * step + j] * data[k * step + j]; raw[k] = Mathf.Sqrt(sum / step); }
@@ -4456,9 +4540,10 @@ namespace OpusFX
                     float loud = Mathf.Max(.001f, smooth.OrderBy(v => v).ElementAt((int)(smooth.Length * .97f)));
                     for (int k = 0; k < smooth.Length; k++) smooth[k] = Mathf.Min(1f, smooth[k] / loud);
                     s.Beat = smooth;
-                    _all[name] = s;
+                    all[name] = s;
                 }
             }
+            return all;
         }
 
         /// For a clip of the game: how loud it is right now, filled in while it plays.
@@ -4470,6 +4555,180 @@ namespace OpusFX
             float i = time * 50f; int k = (int)i;
             if (i < 0f || k >= Beat.Length - 1) return 0f;
             return Mathf.Lerp(Beat[k], Beat[k + 1], i - k);
+        }
+    }
+
+    /// A small mixing desk: the tone of one voice for everything, gentle compression, and the same loudness for every piece.
+    internal static class Desk
+    {
+        internal const float Level = .14f; private static readonly float[] F = { 200f, 450f, 1000f, 2300f, 5200f };
+
+        private static void Filter(float[] x, double b0, double b1, double b2, double a0, double a1, double a2)
+        {
+            b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0; double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+            for (int i = 0; i < x.Length; i++) { double v = x[i], y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v; y2 = y1; y1 = y; x[i] = (float)y; }
+        }
+
+        private static void Turn(float[] x, int hz, float f, float db)
+        {
+            double a = Math.Pow(10, db / 40.0), w = 2 * Math.PI * f / hz, al = Math.Sin(w) / 1.6, c = Math.Cos(w); Filter(x, 1 + al * a, -2 * c, 1 - al * a, 1 + al / a, -2 * c, 1 - al / a);
+        }
+
+        /// How much there is of each part of the sound, from deep to sharp.
+        internal static float[] Tone(float[] x, int hz)
+        {
+            var t = new float[F.Length]; float mean = 0f;
+            for (int k = 0; k < F.Length; k++)
+            {
+                var y = (float[])x.Clone(); double w = 2 * Math.PI * F[k] / hz, al = Math.Sin(w) / 2.4, sum = 0; Filter(y, al, 0, -al, 1 + al, -2 * Math.Cos(w), 1 - al);
+                foreach (float v in y) sum += v * v; t[k] = 20f * (float)Math.Log10(Math.Max(1e-6, Math.Sqrt(sum / y.Length))); mean += t[k] / F.Length;
+            }
+            for (int k = 0; k < t.Length; k++) t[k] -= mean;
+            return t;
+        }
+
+        internal static void Match(float[] x, int hz, float[] tone)
+        {
+            for (int again = 0; again < 2; again++) { float[] now = Tone(x, hz); for (int k = 0; k < F.Length; k++) Turn(x, hz, F[k], Math.Max(-7f, Math.Min(7f, (tone[k] - now[k]) * .6f))); }
+        }
+
+        private static void Dull(float[] x, int hz, float open) { float g = 1f - (float)Math.Exp(-2.0 * Math.PI * 1500.0 * open / hz), p = 0f, q = 0f; for (int i = 0; i < x.Length; i++) { p += g * (x[i] - p); q += g * (p - q); x[i] = q; } }
+
+        /// Loudness while there is something to hear.
+        internal static float Loud(float[] x, int hz)
+        {
+            int w = hz / 50, n = x.Length / w; var l = new float[n]; float top = 0f, all = 0f; int c = 0;
+            for (int i = 0; i < n; i++) { float sum = 0f; for (int k = 0; k < w; k++) sum += x[i * w + k] * x[i * w + k]; l[i] = (float)Math.Sqrt(sum / w); top = Math.Max(top, l[i]); }
+            foreach (float v in l) if (v > top * .15f) { all += v * v; c++; }
+            return c == 0 ? 0f : (float)Math.Sqrt(all / c);
+        }
+
+        /// Deep rumble out, the loud parts held back a little, and all of it to one loudness. False when there is next to nothing in it.
+        internal static bool Master(float[] x, int hz, bool squeeze = true)
+        {
+            double w = 2 * Math.PI * 90 / hz, al = Math.Sin(w) / 1.414, c = Math.Cos(w); Filter(x, (1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al);
+            float l = Loud(x, hz); if (l < .02f) return false;
+            float up = 1f - (float)Math.Exp(-1.0 / (.008 * hz)), down = 1f - (float)Math.Exp(-1.0 / (.12 * hz)), e = 0f, gain = 1f; const float knee = 6f;
+            for (int i = 0; i < x.Length; i++)
+            {
+                float z = x[i] * x[i]; e += (z - e) * (z > e ? up : down);
+                if (squeeze && (i & 7) == 0) { float over = 10f * (float)Math.Log10(Math.Max(1e-12f, e / (l * l))) + 8f; over = over < -knee / 2f ? 0f : over > knee / 2f ? over : (over + knee / 2f) * (over + knee / 2f) / (2f * knee); gain = (float)Math.Pow(10, -over * .6f / 20f); }
+                x[i] *= gain;
+            }
+            float to = Level / Math.Max(.001f, Loud(x, hz)); for (int i = 0; i < x.Length; i++) x[i] = .9f * (float)Math.Tanh(x[i] * to / .9f);
+            return true;
+        }
+
+        /// The holes inside a clip closed to a short breath, nothing in front of it and nothing after it.
+        internal static float[] Tight(float[] x, int hz)
+        {
+            int w = hz / 100, n = x.Length / w; var l = new float[n]; float top = 0f; for (int i = 0; i < n; i++) { float sum = 0f; for (int k = 0; k < w; k++) sum += x[i * w + k] * x[i * w + k]; l[i] = (float)Math.Sqrt(sum / w); top = Math.Max(top, l[i]); }
+            var keep = new bool[n]; for (int i = 0; i < n; i++) if (l[i] > top * .1f) for (int k = Math.Max(0, i - 3); k <= Math.Min(n - 1, i + 12); k++) keep[k] = true;
+            var y = new List<float>(x.Length); int fade = w;
+            for (int i = 0; i < n;)
+            {
+                if (!keep[i]) { i++; continue; }
+                int j = i; while (j < n && keep[j]) j++;
+                for (int k = i * w; k < j * w; k++) y.Add(x[k] * Math.Min(1f, Math.Min((k - i * w + 1) / (float)fade, (j * w - k) / (float)(fade * 4))));
+                i = j;
+            }
+            return y.ToArray();
+        }
+
+        private static readonly float[] Usual = { .6f, 5.1f, 3.4f, -1.5f, -7.6f };
+        internal static void Even(float[] x, int hz) { float[] now = Tone(x, hz); for (int k = 0; k < F.Length; k++) Turn(x, hz, F[k], Math.Max(-5f, Math.Min(5f, (Usual[k] - now[k]) * .6f))); }
+
+        internal static float[] Half(float[] x, int hz, int to) { float step = hz / (float)to; var y = new float[(int)(x.Length / step)]; for (int i = 0; i < y.Length; i++) { int a = (int)(i * step), b = Math.Max(a + 1, (int)((i + 1) * step)); float sum = 0f; int m = 0; for (int k = a; k < b && k < x.Length; k++) { sum += x[k]; m++; } y[i] = sum / Math.Max(1, m); } return y; }
+
+        /// A deep voice has little to lose at the top: it is muffled less, or only mud is left of it. 1 for a bright one.
+        internal static float Open(float[] tone) { return 1f + .9f * Math.Max(0f, Math.Min(1f, (-4f - (tone[3] + tone[4]) * .5f) / 2.5f)); }
+
+        /// His voice through a throat full of blood: duller, broken up by bubbles, and the wet sound rises and falls with his own.
+        internal static float[] Drown(float[] x, int hz, float[] wet, int wetHz, float much, int seed, float layer, float open)
+        {
+            var y = new float[x.Length]; var dice = new System.Random(seed); double a1 = dice.NextDouble() * 6, a2 = dice.NextDouble() * 6, a3 = dice.NextDouble() * 6;
+            float g = 1f - (float)Math.Exp(-2.0 * Math.PI * (3600f - 2300f * much) * open / hz), up = 1f - (float)Math.Exp(-1.0 / (.01 * hz)), down = 1f - (float)Math.Exp(-1.0 / (.07 * hz)), p = 0f, q = 0f, e = 0f, we = .01f, at = (float)dice.NextDouble() * wet.Length * .5f;
+            for (int i = 0; i < x.Length; i++)
+            {
+                p += g * (x[i] - p); q += g * (p - q); float v = Math.Abs(q); e += (v - e) * (v > e ? up : down);
+                at += wetHz / (float)hz; if (at >= wet.Length - 2) at = 0f; int k = (int)at; float w = wet[k] + (wet[k + 1] - wet[k]) * (at - k), aw = Math.Abs(w); we += (aw - we) * (aw > we ? up : down);
+                double t = i / (double)hz; float bubble = (float)(.5 + .17 * (Math.Sin(t * 71 + a1) + Math.Sin(t * 113 + a2) + Math.Sin(t * 43 + a3)));
+                y[i] = q * (1f - .75f * much * Math.Max(0f, Math.Min(1f, bubble * 1.5f - .25f))) + w / (we + .01f) * e * layer * much;
+            }
+            float d = 1f - (float)Math.Exp(-2.0 * Math.PI * (3000f - 1500f * much) * open / hz), o = 0f; for (int i = 0; i < y.Length; i++) { o += d * (y[i] - o); y[i] = o; }
+            float to = Level * (1f - .25f * much) / Math.Max(.001f, Loud(y, hz)); for (int i = 0; i < y.Length; i++) y[i] = .9f * (float)Math.Tanh(y[i] * to / .9f);
+            return y;
+        }
+
+        // Our own sounds in the tone of each voice, once per voice.
+        private static readonly Dictionary<string, AudioClip> Done = new Dictionary<string, AudioClip>(); private static readonly Dictionary<string, System.Threading.Tasks.Task<float[]>> Busy = new Dictionary<string, System.Threading.Tasks.Task<float[]>>();
+
+        internal static AudioClip Ours(string voice, Sound s, float[] tone, bool dull = false)
+        {
+            if (voice == null || s == null || s.Data == null) return null; string key = voice + "|" + s.Clip.name + (dull ? "|dull" : "");
+            if (Done.TryGetValue(key, out AudioClip c)) return c;
+            if (!Busy.TryGetValue(key, out var t)) { if (tone == null) return null; float[] d = s.Data; int hz = s.Rate; bool squeeze = !s.Clip.name.EndsWith("B1"); Busy[key] = System.Threading.Tasks.Task.Run(() => { var x = (float[])d.Clone(); Match(x, hz, tone); if (dull) Dull(x, hz, Open(tone)); return Master(x, hz, squeeze) ? x : null; }); return null; }
+            if (!t.IsCompleted) return null;
+            Busy.Remove(key); return Done[key] = t.IsCompletedSuccessfully && t.Result != null ? Blend.Clip("tuned", t.Result, s.Rate) : null;
+        }
+
+        internal static void Clear() { foreach (AudioClip c in Done.Values) if (c != null) UnityEngine.Object.Destroy(c); Done.Clear(); Busy.Clear(); Blend.Clear(); }
+    }
+
+    /// One clip of a voice after it went over the desk. Made while the game runs, kept in memory only.
+    internal class Blend
+    {
+        internal AudioClip Whole, Wet, Drowned; internal readonly AudioClip[] Fit = new AudioClip[3]; internal float FitEnd; private float[][] _fit; internal float[] Tone; private float[] _whole, _wet, _drowned; private int _hz, _gurgleRate; private float[] _gurgle; internal float End; internal bool Ready, Failed, Cough;
+         private volatile bool _done; private bool _asked; private const int Rate = 22050;
+        private static readonly Dictionary<int, Blend> All = new Dictionary<int, Blend>();
+
+        internal static Blend Of(AudioClip c)
+        {
+            int id = c.GetInstanceID();
+            if (!All.TryGetValue(id, out Blend b) || (b.Ready && b.Whole == null)) All[id] = b = new Blend();
+            return b;
+        }
+
+        /// A step further, without waiting for anything.
+        internal void Step(AudioClip c)
+        {
+            if (Ready || Failed) return;
+            if (!_asked)
+            {
+                if (c.loadType != AudioClipLoadType.DecompressOnLoad || c.length > 12f) { Failed = true; return; } // the others can not be read
+                if (c.loadState == AudioDataLoadState.Unloaded) { c.LoadAudioData(); return; }
+                if (c.loadState == AudioDataLoadState.Failed) { Failed = true; return; }
+                if (c.loadState != AudioDataLoadState.Loaded) return;
+                int n = c.samples, ch = c.channels, hz = c.frequency; var raw = new Il2CppStructArray<float>(n * ch);
+                if (!c.GetData(raw, 0)) { Failed = true; return; }
+                var x = new float[n * ch]; raw.AsSpan().CopyTo(x); _asked = true; Sound g = Sound.Get("C1"); _gurgle = g?.Data; _gurgleRate = g == null ? 0 : g.Rate;
+                System.Threading.Tasks.Task.Run(() => { try { Make(x, ch, hz); } catch { _whole = null; } _done = true; });
+                return;
+            }
+            if (!_done) return;
+            if (_whole == null) { Failed = true; return; }
+            Whole = Clip("whole", _whole, _hz); if (_wet != null) { Wet = Clip("wet", _wet, Rate); Drowned = Clip("drowned", _drowned, Rate); } if (_fit != null) for (int i = 0; i < 3; i++) Fit[i] = Clip("fit", _fit[i], i == 0 ? _hz : Rate); _fit = null; _whole = _wet = _drowned = _gurgle = null; Ready = true;
+        }
+
+        internal static void Clear() { foreach (Blend b in All.Values) { foreach (AudioClip c in new[] { b.Whole, b.Wet, b.Drowned, b.Fit[0], b.Fit[1], b.Fit[2] }) if (c != null) UnityEngine.Object.Destroy(c); } All.Clear(); }
+
+        internal static AudioClip Clip(string name, float[] d, int rate) { AudioClip a = AudioClip.Create("OpusFX " + name, d.Length, 1, rate, false); a.SetData(d, 0); a.hideFlags = HideFlags.DontUnloadUnusedAsset; return a; }
+
+        private void Make(float[] raw, int ch, int hz)
+        {
+            if (ch > 1) { var one = new float[raw.Length / ch]; for (int i = 0; i < one.Length; i++) { float sum = 0f; for (int k = 0; k < ch; k++) sum += raw[i * ch + k]; one[i] = sum / ch; } raw = one; ch = 1; }
+            Tone = Desk.Tone(raw, hz); if (!Desk.Master(raw, hz)) return;
+            float step = hz / (float)Rate; int n = (int)(raw.Length / ch / step); var x = new float[n];
+            for (int i = 0; i < n; i++) { int a = (int)(i * step), b = Math.Max(a + 1, (int)((i + 1) * step)); float sum = 0f; int m = 0; for (int k = a; k < b && k * ch < raw.Length; k++) { sum += raw[k * ch]; m++; } x[i] = m > 0 ? sum / m : 0f; }
+            // Where he really starts and stops.
+            int w = Rate / 50, c = n / w; if (c < 5) return; var l = new float[c]; float top = 0f;
+            for (int i = 0; i < c; i++) { float sum = 0f; for (int k = 0; k < w; k++) sum += x[i * w + k] * x[i * w + k]; l[i] = (float)Math.Sqrt(sum / w); top = Math.Max(top, l[i]); }
+            int from = 0, to = c - 1; while (from < c - 2 && l[from] < top * .2f) from++; while (to > from + 1 && l[to] < top * .12f) to--;
+            if (top < .002f) return;
+            End = (to + 1) * w / (float)Rate; _hz = hz; if (_gurgle != null) { _wet = Desk.Drown(x, Rate, _gurgle, _gurgleRate, .5f, raw.Length, Cough ? 0f : .7f, Cough ? Desk.Open(Tone) : 1f); _drowned = Desk.Drown(x, Rate, _gurgle, _gurgleRate, 1f, raw.Length + 1, Cough ? 0f : .7f, Cough ? Desk.Open(Tone) : 1f);
+                // The same once more for the quick ways to go: no holes in it, a more even tone, nothing but his voice.
+                float[] t = Desk.Tight(raw, hz); if (t.Length > hz / 5) { Desk.Even(t, hz); if (Desk.Master(t, hz)) { float[] h = Desk.Half(t, hz, Rate); float open = Desk.Open(Desk.Tone(t, hz)); FitEnd = t.Length / (float)hz; _fit = new[] { t, Desk.Drown(h, Rate, _gurgle, _gurgleRate, .5f, raw.Length + 2, 0f, open), Desk.Drown(h, Rate, _gurgle, _gurgleRate, 1f, raw.Length + 3, 0f, open) }; } }
+            } _whole = raw;
         }
     }
 
@@ -4526,6 +4785,8 @@ namespace OpusFX
         private readonly Transform[,] _finger = new Transform[2, 15];
         private readonly Quaternion[,] _start = new Quaternion[2, 16];
         private readonly Quaternion[] _flat = new Quaternion[2];
+        // Two bones in the forearm roll the wrist. They stay the way he held his gun when he died, palm up under a barrel for example, unless somebody lets go of them.
+        private readonly Transform[,] _roll = new Transform[2, 2]; private readonly Quaternion[,] _rolled = new Quaternion[2, 2];
         private readonly Vector3[] _inward = new Vector3[2], _along = new Vector3[2];
         private readonly float[] _touched = { -9f, -9f }, _press = new float[2], _open = new float[2];
         private readonly bool[] _ok = new bool[2];
@@ -4538,6 +4799,7 @@ namespace OpusFX
                 string side = "Base Human" + (k == 0 ? "L" : "R");
                 if (!b.Bones.TryGetValue(side + "Palm", out _palm[k]) || _palm[k] == null || _palm[k].parent == null) continue;
                 _arm[k] = _palm[k].parent; _start[k, 0] = _palm[k].localRotation;
+                for (int i = 0; i < 2; i++) if (b.Bones.TryGetValue(side + "Forearm" + (i + 2), out _roll[k, i]) && _roll[k, i] != null) _rolled[k, i] = _roll[k, i].localRotation;
                 bool all = true;
                 for (int i = 0; i < 15; i++)
                 {
@@ -4566,8 +4828,14 @@ namespace OpusFX
         /// Called while a hand presses on something: the way into the body, and where the fingers should point.
         internal void Touch(int k, Vector3 inward, Vector3 along) { _inward[k] = inward; _along[k] = along; _touched[k] = Time.time; }
 
+        /// Somebody else moves them now, finger by finger.
+        internal bool Led;
+        /// A hand without any strength, by the order of Motion.Fine.
+        internal static Quaternion Slack(int k, int j, Quaternion now) { return j < 2 ? Quaternion.AngleAxis((j == 0 ? 4f : 7f) * (k == 0 ? -1f : 1f), Vector3.right) : j == 2 ? Relax(k, 0) : j > 5 ? Relax(k, j - 5) : now; }
+
         internal void Tick(float dt)
         {
+            if (Led) return;
             for (int k = 0; k < 2; k++)
             {
                 if (!_ok[k] || _palm[k] == null || _arm[k] == null) continue;
@@ -4576,6 +4844,7 @@ namespace OpusFX
                 if (on || _open[k] > 0f) _open[k] = Mathf.MoveTowards(_open[k], 1f, dt * 3.5f);
                 if (_open[k] <= 0f) continue;
                 float open = Mathf.SmoothStep(0f, 1f, _open[k]);
+                for (int i = 0; i < 2; i++) if (_roll[k, i] != null) _roll[k, i].localRotation = Quaternion.Slerp(_rolled[k, i], Quaternion.AngleAxis((i == 0 ? 4f : 7f) * (k == 0 ? -1f : 1f), Vector3.right), open);
                 Quaternion rest = _arm[k].rotation * Relax(k, 0), turn = Quaternion.Slerp(_arm[k].rotation * _start[k, 0], rest, open);
                 if (_press[k] > 0f)
                 {
@@ -4611,7 +4880,7 @@ namespace OpusFX
         private readonly Quaternion[] _frame = new Quaternion[4];
         private readonly Transform[] _foot = new Transform[2], _palm = new Transform[2];
         private readonly float[] _ph = new float[6];
-        private readonly float _side; private int _arm;
+        private float _side; private int _arm;
         private Sound _a, _b; private Kind _kind; private float _la, _lb, _speed, _t, _spasm, _jolt, _floor, _nextFloor, _face; private bool _turns; private float _nextCare; private readonly bool[] _near = new bool[2]; private readonly float[] _under = new float[2];
         private bool _on;
 
@@ -4639,6 +4908,10 @@ namespace OpusFX
             _frame[Chest] = Quaternion.Inverse(_rb[Chest].rotation) * chest;
             Vector3 up = chest * Vector3.up, look = Vector3.ProjectOnPlane(b.Root.forward, up);
             _frame[Head] = Quaternion.Inverse(_rb[Head].rotation) * (look.sqrMagnitude > .2f ? Quaternion.LookRotation(look, up) : chest);
+            foreach (int i in new[] { 1, 2, 3, 4, 5, 8, 9 }) { int on = i < 4 ? i - 1 : i < 6 ? Chest : Pelvis; _off[i] = Quaternion.Inverse(_rb[on].rotation * _frame[on]) * (P(i) - P(on)); } // how he is built
+            Plugin.Safe("The game's own crawl", () => Motion.Learn(b.Bones["Base HumanPelvis"].parent));
+            // How far elbows and knees are bent now, because that is where the game measures their limits from.
+            for (int k = 0; k < 2; k++) { _bend[k] = Vector3.Angle(P(6 + k) - P(4 + k), _palm[k].position - P(6 + k)); _bend[2 + k] = Vector3.Angle(P(10 + k) - P(8 + k), _foot[k].position - P(10 + k)); }
             for (int i = 0; i < 6; i++) _ph[i] = UnityEngine.Random.Range(0f, 6.28f);
             _side = UnityEngine.Random.value < .5f ? -1f : 1f; _arm = UnityEngine.Random.Range(0, 2);
             b.Bones.TryGetValue("Base HumanNeck", out _neck);
@@ -4727,28 +5000,39 @@ namespace OpusFX
 
         internal string State { get { return !Ready ? "off: parts missing" : _body.Corpse == null || _body.Corpse.Ragdoll == null ? "off: no ragdoll" : _body.Corpse.Ragdoll._isPhysicsDone ? "on, the game had frozen the body" : "on"; } }
         internal bool Going { get { return _on; } }
-        internal void Stop() { _on = false; }
+        internal float Live; // how loud his own voice is right now
+        /// The dice say he will try to get away, before he is even down.
+        internal bool MayCrawl { get { return _on && (Whole(0) || Whole(1)) && Fate() * 100f < Plugin.CrawlChance.Value; } }
+        internal float Longer; // so much more than his sound lasts
+        internal void Stop() { Solid(); Bind(); if (_on && _crawls) Plugin.Log.LogInfo("Cut short after " + _t.ToString("0.0") + " s, " + (_turns && !_rolled ? "still rolling over" : "crawled " + _far.ToString("0.0") + " m, " + _pulls + " pulls")); _on = false; }
         internal void Jolt() { _jolt = 1f; }
 
         internal void Step(float dt)
         {
             if (!_on || _body.Corpse == null || _body.Corpse.Ragdoll == null) return;
-            if (Time.time >= _nextCare) { _nextCare = Time.time + .1f; if (!Bodies.Revive(_body, "while he struggles")) { _on = false; return; } }
-            foreach (Rigidbody r in _rb) if (r == null || r.isKinematic) { _on = false; return; }
+            if (Time.time >= _nextCare) { _nextCare = Time.time + .1f; if (!Bodies.Revive(_body, "while he struggles")) { _on = false; Solid(); Bind(); return; } }
+            foreach (Rigidbody r in _rb)
+            {
+                if (r != null && !r.isKinematic) continue;
+                // The game put him to rest in the middle of it. Then he goes on, unless there is nothing left to move.
+                if (r != null && Bodies.Revive(_body, "in the middle of it") && !r.isKinematic) break;
+                if (_crawls) Plugin.Log.LogInfo("Given up after " + _t.ToString("0.0") + " s, " + (r == null ? "put away" : "frozen") + " by the game"); _on = false; Solid(); Bind(); return;
+            }
             _t += dt * _speed;
             float t = _t;
-            if (t > _la + _lb) { _on = false; _body.Limp = _body.CalmSince = Time.time; Bodies.Rouse(_body); if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Struggle over after " + _t.ToString("0.0") + " s"); return; }
+            if (t > _la + _lb) { _on = false; Solid(); Bind(); _body.Limp = _body.CalmSince = Time.time; Bodies.Rouse(_body); if (Plugin.LogHits.Value || _crawls) Plugin.Log.LogInfo("Struggle over after " + _t.ToString("0.0") + " s" + (_crawls ? ", crawled " + _far.ToString("0.0") + " m in " + _crawled.ToString("0.0") + " s, something in his way for " + _stuck.ToString("0.0") + " s, " + _pulls + " pulls, off by " + (_miss / Mathf.Max(1, _seen) * 100f).ToString("0.0") + " cm, " + _joints + " joints loose" + (_round >= 0f ? ", the game's own movement, worst joint off by " + _most.ToString("0") + " degrees (" + Names[_mostAt] + "), slipped past something " + _slips + "x" : "") + (_keeps >= 0 ? ", one hand on the wound" : "") : "")); return; }
             bool first = t < _la;
             float x = first ? t : t - _la, len = first ? _la : _lb;
             Kind kind = first ? _kind : Kind.Last;
-            float beat = Mathf.Max((first ? _a : _b).At(x), _jolt); _jolt = Mathf.Max(0f, _jolt - dt * 5f);
+            float beat = Mathf.Max((first ? _a : _b).At(x) * (Live > 0f ? .5f : 1f), Mathf.Max(_jolt, Live)); _jolt = Mathf.Max(0f, _jolt - dt * 5f);
             _spasm += (Mathf.Clamp01(beat * 1.15f) - _spasm) * (1f - Mathf.Exp(-dt / (beat > _spasm ? .035f : .16f)));
             float j = _spasm;
 
+            Plugin.Safe("Ankles", () => Ankles(dt));
             // Strength: comes in, fades over the struggle, flares once more for the last breath, and is gone.
             float tone = first ? Smooth(t / .35f) * (1f - .35f * Smooth(x / len)) : .65f * (_la <= 0f ? Smooth(t / .3f) : 1f) * (1f - Smooth((x - .25f * len) / (len * .75f)));
             tone *= Plugin.StruggleForce.Value;
-            if (tone <= .002f) return;
+            if (tone <= .002f) { Solid(); if (t > .5f) Bind(); return; }
             bool floors = Time.time > _nextFloor;
             if (floors)
             {
@@ -4774,14 +5058,42 @@ namespace OpusFX
             }
 
             // Rolling from shoulder to shoulder, until he comes to rest on one side.
+            // Still up, against a wall or on his knees: he has to come down first. Any strength he had now would only keep him there.
+            if (_face == 0f && (P(Chest).y - _floor > .45f || P(Pelvis).y - _floor > .40f)) { if (Plugin.LogHits.Value && !_waits) Plugin.Log.LogInfo("Not down yet, chest at " + (P(Chest).y - _floor).ToString("0.00") + " m, hips at " + (P(Pelvis).y - _floor).ToString("0.00") + " m"); _waits = true; _up = t; Solid(); return; }
+            if (_face == 0f && _lay < .35f && t < _up + 2.2f * _speed && _la > 0f && (Whole(0) || Whole(1)) && Fate() * 100f < Plugin.CrawlChance.Value)
+            {
+                // First he has to be down, all of him, and lie there for a moment without any strength. Nobody crawls away in the middle of a fall.
+                float quick = 0f; for (int i = 0; i < 4; i++) quick = Mathf.Max(quick, ((Vector3)_rb[i].velocity).sqrMagnitude);
+                bool down2 = P(Chest).y - _floor < .42f && P(Head).y - _floor < .5f; _lay = down2 && quick < .2f ? _lay + dt : 0f; return;
+            }
             if (_face == 0f)
             {
                 // Face down, some manage to turn over first. The others fight on where they lie.
-                bool prone = D(Chest, 0f, 0f, 1f).y < -.25f;
-                _turns = prone && _la > 0f && UnityEngine.Random.value * 100f < Plugin.TurnChance.Value;
-                _face = prone && !_turns ? -1f : 1f;
-                if (prone && Plugin.LogHits.Value) Plugin.Log.LogInfo("Landed face down, " + (_turns ? "turns over" : "stays down"));
+                bool prone = D(Chest, 0f, 0f, 1f).y < -.25f; Plugin.Safe("Lets go of his gun", LetGo);
+                // The same dice for everybody, so the trail he leaves is there on every PC.
+                float dice = Fate();
+                _crawls = _la > 0f && (Whole(0) || Whole(1)) && dice * 100f < Plugin.CrawlChance.Value; bool on = Plugin.I.Bodies.OnSomebody(_body); if (on && _crawls) Plugin.Log.LogInfo("Lies on somebody else, stays there"); if (on) _crawls = false; if (_crawls && Walled()) { _crawls = false; Plugin.Log.LogInfo("Went down at a wall, stays there"); } _body.Crawls = _crawls;
+                _turns = _crawls ? !prone : !on && prone && _la > 0f && UnityEngine.Random.value * 100f < Plugin.TurnChance.Value;
+                _face = _crawls || (prone && !_turns) ? -1f : 1f; _begin = _turns ? 999f : t;
+                // A dice nobody sees: 1 to 3 and he only makes it onto his side, 4 to 6 and he goes all the way onto his back. To crawl he always needs all of it.
+                int eyes = _body.Luck != 0 ? new System.Random(_body.Luck ^ 0x5bd1e995).Next(1, 7) : UnityEngine.Random.Range(1, 7); _rest = _turns && !_crawls && eyes <= 3 ? 1.45f : .3f;
+                if (_crawls)
+                {
+                    // His choking can be over in two seconds. Getting away takes longer: the roll first, and then a few good pulls.
+                    float wants = t + ((_turns ? 1.9f : 0f) + 5f + 2.5f * (_body.Luck != 0 ? (float)new System.Random(_body.Luck ^ 0x2545f491).NextDouble() : UnityEngine.Random.value)) * _speed; if (wants > _la) { Longer = wants - _la; _la = wants; }
+                }
+                _turnAt = t;
+                if (_crawls) { if (Plugin.LogHits.Value) Plugin.Log.LogInfo(prone ? "Landed face down, crawls" : "Rolls over and crawls"); }
+                else if (prone && Plugin.LogHits.Value) Plugin.Log.LogInfo("Landed face down, " + (_turns ? "rolls a " + eyes + (eyes <= 3 ? ": half way, onto his side" : ": all the way, onto his back") : "stays down"));
             }
+            if ((_crawls || _turns) && _unbound && Time.time >= _nextEdge) { _nextEdge = Time.time + .1f; if (Hangs()) { Drop(); return; } }
+            if (_turns && !_rolled && first && Over((t - _turnAt) / _speed, dt, floors)) return; // nothing else pulls at him until he is over
+            if (_crawls && _turns && _begin > 900f && (_rolled || !first || t - _turnAt > 4.2f)) _begin = t;
+            float until = Mathf.Min(_la + (_turns ? .7f : .4f) * _lb, _quit + 1.2f); // the last pull comes with the last breath
+            if (_crawls && t < until && t > _begin && (_crawled > 0f || D(Chest, 0f, 0f, 1f).y < (_turns ? 0f : -.35f)) && Crawl(t - _begin, dt, 1f - Smooth((t - until + 1.6f) / 1.6f))) return;
+            Solid(); if (!_crawls || _crawled > 0f || t - _begin > .4f) Bind();
+            if (_crawls && _crawled > 0f) return; // that was all he had: he goes limp right where he is
+            if (_crawls && _crawled <= 0f) { bend = lean = twist = 0f; kneeA = kneeB = .1f; kind = Kind.Weak; } // he wants to get away: no curling up before that
             // While he is face down, curling up would only lift his hips.
             float down = Mathf.Clamp01(-1.3f * D(Chest, 0f, 0f, 1f).y);
             if (bend > 0f) bend *= 1f - .8f * down;
@@ -4802,8 +5114,8 @@ namespace OpusFX
                 Vector3 u = (up + front * f + right * l).normalized, z = Vector3.ProjectOnPlane(front + right * w - up * f, u).normalized;
                 Vector3 err = Vector3.Cross(D(i, 0f, 1f, 0f), u) + Vector3.Cross(D(i, 0f, 0f, 1f), z) * .6f;
                 Vector3 acc = Vector3.ClampMagnitude(2200f * k * (i == Head ? .9f : 1f) * err - 40f * (_rb[i].angularVelocity - _rb[i - 1].angularVelocity), 2000f * k) * (Mathf.Min(1f, tone) * power);
-                _rb[i].AddTorque(acc, ForceMode.Acceleration);
-                _rb[i - 1].AddTorque(-acc * Mathf.Min(1f, _inertia[i] / _inertia[i - 1]), ForceMode.Acceleration);
+                _rb[i].Twist(acc, ForceMode.Acceleration);
+                _rb[i - 1].Twist(-acc * Mathf.Min(1f, _inertia[i] / _inertia[i - 1]), ForceMode.Acceleration);
             }
 
             // Heels drawn up and pushed out again.
@@ -4819,7 +5131,7 @@ namespace OpusFX
                 Vector3 kneeTo = hip + front * (.38f * Mathf.Min(1f, knee * 1.6f)) - up * (.42f - .2f * knee) + right * .08f;
                 Vector3 f1 = Vector3.ClampMagnitude((to - foot) * 136f - 9f * (_rb[10 + k].GetPointVelocity(foot) - v), 54f) * (_rb[10 + k].mass * .9f * tone * power);
                 Vector3 f2 = Vector3.ClampMagnitude((kneeTo - kn) * 112f - 8f * (_rb[8 + k].GetPointVelocity(kn) - v), 48f) * (_rb[8 + k].mass * .8f * tone * power);
-                _rb[10 + k].AddForceAtPosition(f1, foot); _rb[8 + k].AddForceAtPosition(f2, kn); _rb[Pelvis].AddForce((f1 + f2) * -.9f);
+                _rb[10 + k].PushAt(f1, foot); _rb[8 + k].PushAt(f2, kn); _rb[Pelvis].Push((f1 + f2) * -.9f);
             }
 
             // The hands: to the throat, to the wound, or clawing over the ground.
@@ -4856,15 +5168,15 @@ namespace OpusFX
                 float force = tone * (kind == Kind.Last ? .5f : power);
                 Vector3 off = to - hand;
                 Vector3 pull = Vector3.ClampMagnitude(off * (touch ? 480f : 130f) - (touch ? 26f : 13f) * (fore.GetPointVelocity(hand) - chest.velocity), touch ? 150f : 55f) * (fore.mass * .7f * force);
-                fore.AddForceAtPosition(pull, hand); chest.AddForce(pull * -.85f);
+                fore.PushAt(pull, hand); chest.Push(pull * -.85f);
                 if (!touch) { _near[k] = false; continue; }
 
                 // The weight of the arm is carried, and the elbow stays beside the ribs instead of inside them.
                 Vector3 lift = Vector3.up * (9.32f * Mathf.Min(1f, tone));
-                fore.AddForce(lift * fore.mass); upper.AddForce(lift * upper.mass * .9f); chest.AddForce(lift * -(fore.mass * .85f + upper.mass * .85f));
+                fore.Push(lift * fore.mass); upper.Push(lift * upper.mass * .9f); chest.Push(lift * -(fore.mass * .85f + upper.mass * .85f));
                 Vector3 elbow = P(6 + k), beside = shoulder + (throat || Hurt >= 0 ? D(Chest, sg * .06f, -.2f, .18f) : D(Chest, sg * .13f, -.24f, .07f));
                 Vector3 guide = Vector3.ClampMagnitude((beside - elbow) * 160f - 6f * (upper.GetPointVelocity(elbow) - chest.velocity), 30f) * (upper.mass * .6f * force);
-                upper.AddForceAtPosition(guide, elbow); chest.AddForce(guide * -.9f);
+                upper.PushAt(guide, elbow); chest.Push(guide * -.9f);
 
                 // Close enough: the hand lies down flat on it.
                 float gap = off.magnitude;
@@ -4876,6 +5188,437 @@ namespace OpusFX
             }
         }
 
+        private bool _crawls, _blocked; private float _begin, _yaw, _nextAhead, _far, _stuck, _crawled; private Vector3 _from;
+        /// Whoever fell without a stagger still has his gun in his hand, and would drag it along, right through himself.
+        private void LetGo()
+        {
+            Joint tie = _body.Corpse.Ragdoll._weaponJoint; if (tie == null) return;
+            foreach (Rigidbody gun in new[] { tie.GetComponent<Rigidbody>(), tie.connectedBody }) if (gun != null) gun.maxDepenetrationVelocity = .8f; // it may lie half inside him, and should not jump out
+            UnityEngine.Object.Destroy(tie); if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Lets go of his gun on the ground");
+        }
+        private float _lay, _fate = -1f;
+        private float Fate() { if (_fate < 0f) _fate = _body.Luck != 0 ? (float)new System.Random(_body.Luck).NextDouble() : UnityEngine.Random.value; return _fate; }
+        private bool Whole(int k) { return !Off(4 + k) && !Off(6 + k); }
+        private bool Arm(int k) { return k != Hurt && !Off(4 + k) && !Off(6 + k); }
+
+        private readonly Quaternion[] _ankle = new Quaternion[2], _slack = new Quaternion[2]; private readonly bool[] _knows = new bool[2]; private float _limp;
+        /// The feet have no physics of their own and stay at a right angle to the shin, as if he still stood on them. Lying down they go slack and the toes point away.
+        private void Ankles(float dt)
+        {
+            if (_limp >= 1f) return; _limp = Mathf.Min(1f, _limp + dt / .7f); float f = Smooth(_limp);
+            for (int k = 0; k < 2; k++)
+            {
+                if (Off(10 + k) || _foot[k].parent == null) continue;
+                if (!_knows[k])
+                {
+                    if (!_body.Bones.TryGetValue(k == 0 ? "Base HumanLToe" : "Base HumanRToe", out Transform toe) || toe == null) { _limp = 1f; return; }
+                    _knows[k] = true; _ankle[k] = _slack[k] = _foot[k].localRotation; Vector3 toes = (toe.position - _foot[k].position).normalized, shin = (_foot[k].position - P(10 + k)).normalized, axis = Vector3.Cross(toes, shin); float open = Vector3.Angle(toes, shin) - 32f;
+                    if (open > 0f && axis.sqrMagnitude > .01f) _slack[k] = Quaternion.Inverse(_foot[k].parent.rotation) * (Quaternion.AngleAxis(open, axis.normalized) * _foot[k].rotation);
+                }
+                _foot[k].localRotation = Quaternion.Slerp(_ankle[k], _slack[k], f);
+            }
+        }
+
+        /// The game measures how far a joint may turn from the pose he died in. From there no arm reaches past his head and no knee comes up beside him.
+        private bool _free;
+        private void Loosen()
+        {
+            if (_free) { Unbind(); return; } _free = true;
+            void Set(int i, float low, float high, float swing1, float swing2)
+            {
+                if (Off(i) || _parts[i] == null) return;
+                foreach (CharacterJoint j in _parts[i].GetComponents<CharacterJoint>())
+                {
+                    if (j == null) continue; var l = new SoftJointLimit { limit = low }; j.lowTwistLimit = l; l.limit = high; j.highTwistLimit = l;
+                    if (swing1 > 0f) { l.limit = swing1; j.swing1Limit = l; l.limit = swing2; j.swing2Limit = l; } _joints++;
+                    _limits.Add((j, i));
+                }
+            }
+            Set(3, -65f, 65f, 45f, 45f); Set(1, -35f, 30f, 22f, 22f); Set(2, -35f, 30f, 22f, 22f); // his shoulders can not go ahead of his hips otherwise
+            for (int k = 0; k < 2; k++)
+            {
+                Set(4 + k, -140f, 140f, 115f, 115f); if (Motion.Crawl != null && _crawls) Set(8 + k, -100f, 125f, 100f, 90f); else Set(8 + k, -60f, 100f, 45f, 35f);
+                // An elbow opens until the arm is straight and closes until the hand is at the shoulder, and not one step further. The same for the knee.
+                float open = Mathf.Max(3f, _bend[k] - 4f), shut = Mathf.Max(10f, 142f - _bend[k]); Set(6 + k, k == 0 ? -shut : -open, k == 0 ? open : shut, 0f, 0f);
+                Set(10 + k, -Mathf.Max(10f, 135f - _bend[2 + k]), Mathf.Max(3f, _bend[2 + k] - 3f), 0f, 0f);
+            }
+            Unbind();
+        }
+        private int _joints; private readonly List<(CharacterJoint J, int Part)> _limits = new List<(CharacterJoint, int)>(); private bool _unbound;
+
+        /// While he is led, the movement itself knows how far an elbow goes. A limit would only catch a limb on the wrong side and never let it back.
+        private void Unbind() { if (_unbound) return; _unbound = true; Plugin.Safe("Joints without limits", () => { foreach (var x in _limits) Limits(x.J, -177f, 177f, 177f, 177f); foreach (Rigidbody b in _rb) if (b != null) b.maxDepenetrationVelocity = .8f; Apart(); }); }
+        /// How far every part may still turn from the way he lies there: twist and swing. The back hardly at all, or he gets wrung out like a towel.
+        private static readonly float[] Twists = { 0f, 7f, 7f, 60f, 45f, 45f, 22f, 22f, 25f, 25f, 22f, 22f }, Swings = { 0f, 9f, 9f, 60f, 40f, 40f, 6f, 6f, 25f, 25f, 6f, 6f };
+
+        /// Limp again. A joint measures from the pose it was tied together in, and tied anew it measures from the way he lies now. Nothing is beyond its limit then, so nothing jumps back.
+        /// The old limits, from when he stood, threw him up on his feet or wrung his back.
+        private void Bind()
+        {
+            if (!_unbound) return; _unbound = false; _ended = Time.time; if (_crawled > 0f && !_falls) { _calm = _ended + 2.5f; if (!_sinking.Contains(this)) _sinking.Add(this); }
+            float room = _falls ? 2f : _crawled > 0f ? 1f : 1.7f;
+            Plugin.Safe("Joints with limits", () =>
+            {
+                foreach (Rigidbody b in _rb) if (b != null) b.maxDepenetrationVelocity = .3f;
+                foreach (var x in _limits)
+                {
+                    if (x.J == null) continue; Rigidbody on = x.J.connectedBody; if (on == null) continue; bool own = x.J.autoConfigureConnectedAnchor; Vector3 at = x.J.connectedAnchor;
+                    x.J.connectedBody = null; Limits(x.J, -Twists[x.Part] * room, Twists[x.Part] * room, Swings[x.Part] * room, Swings[x.Part] * room); x.J.connectedBody = on; if (!own) x.J.connectedAnchor = at;
+                }
+                if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Limp, " + _limits.Count + " joints tied anew");
+            });
+        }
+        private static void Limits(CharacterJoint j, float low, float high, float swing1, float swing2)
+        {
+            if (j == null) return; var l = new SoftJointLimit { limit = low }; j.lowTwistLimit = l; l.limit = high; j.highTwistLimit = l; l.limit = swing1; j.swing1Limit = l; l.limit = swing2; j.swing2Limit = l;
+        }
+        private float _calm, _ended, _nextEdge, _up; private bool _falls; private bool _waits;
+        /// No floor under his hips, or none under his chest and belly: he is over an edge.
+        private bool Hangs()
+        {
+            bool None(int i) { return !Physics.Raycast(P(i) + Vector3.up * .3f, Vector3.down, .8f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK); }
+            return None(Pelvis) || (None(Chest) && None(Belly));
+        }
+        /// Then nothing holds him up any longer, and he falls like anybody else.
+        private void Drop()
+        {
+            Plugin.Log.LogInfo("Falls over an edge after " + _t.ToString("0.0") + " s, crawled " + _far.ToString("0.0") + " m");
+            _on = false; _falls = true; Solid(); Bind(); _sinking.Remove(this); foreach (Rigidbody b in _rb) if (b != null) b.maxDepenetrationVelocity = 3f;
+            _body.Limp = _body.CalmSince = Time.time; _body.HeldUntil = Mathf.Max(_body.HeldUntil, Time.time + 6f); Bodies.Rouse(_body);
+        }
+        /// Nobody jumps when he dies. For a moment after the crawl nothing on him gets any faster than somebody who sinks down.
+        private static readonly List<Struggle> _sinking = new List<Struggle>();
+        internal static void Sink() { for (int i = _sinking.Count - 1; i >= 0; i--) { Struggle s = _sinking[i]; if (s._body.Corpse == null || Time.time > s._calm + (s._digs ? 6f : 0f)) { _sinking.RemoveAt(i); continue; } if (s._on && s._unbound) continue; if (Time.time <= s._calm) s.Calm(); Plugin.Safe("Out of the ground", s.Dig); } }
+        private void Calm()
+        {
+            // Slowly at first: a dead weight settles, it does not twitch.
+            float k = Smooth((Time.time - _ended - .5f) / 1.8f), fast = Mathf.Lerp(.35f, 2f, k), turn = Mathf.Lerp(.9f, 4f, k);
+            foreach (Rigidbody b in _rb)
+            {
+                if (b == null || b.isKinematic) continue; Vector3 v = b.velocity; float y = Mathf.Clamp(v.y, -1.2f, .1f + .2f * k); v.y = 0f; v = Vector3.ClampMagnitude(v, fast); v.y = y; b.velocity = v; b.angularVelocity = Vector3.ClampMagnitude(b.angularVelocity, turn);
+            }
+        }
+        private bool _apart;
+        /// One leg does not get caught behind the other while he turns over.
+        private void Apart()
+        {
+            if (_apart) return; _apart = true;
+            foreach (int a in new[] { 8, 10 }) foreach (int b in new[] { 9, 11 }) if (_parts[a] != null && _parts[b] != null)
+                foreach (Collider x in _parts[a].GetComponents<Collider>()) foreach (Collider y in _parts[b].GetComponents<Collider>()) if (x != null && y != null) Physics.IgnoreCollision(x, y, true);
+            // And the arm he lies on does not push him up once it is solid again.
+            for (int a = 4; a < 8; a++) for (int b = 0; b < 3; b++) if (_parts[a] != null && _parts[b] != null)
+                foreach (Collider x in _parts[a].GetComponents<Collider>()) foreach (Collider y in _parts[b].GetComponents<Collider>()) if (x != null && y != null) Physics.IgnoreCollision(x, y, true);
+        }
+
+        private readonly float[] _bend = new float[4]; private readonly Vector3[] _off = new Vector3[12], _to = new Vector3[12], _dir = new Vector3[12], _grip = new Vector3[2], _gripFrom = new Vector3[2], _hinge = new Vector3[4];
+        private readonly Quaternion[] _pose = new Quaternion[4]; private readonly float[] _under2 = new float[2], _under3 = new float[2]; private readonly bool[] _reaches = new bool[2], _steps = new bool[2], _out = new bool[2];
+        private Vector3 _way, _root; private float _gait, _pulled, _rise, _miss; private int _pulls, _seen, _keeps = -1;
+
+        /// He ran into a wall, or went down right beside one: no room for arms and legs there.
+        private bool Walled()
+        {
+            int solid = EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK;
+            foreach (int i in new[] { Chest, Pelvis }) for (int k = 0; k < 8; k++)
+            {
+                Vector3 way = Quaternion.AngleAxis(k * 45f, Vector3.up) * Vector3.forward;
+                if (Physics.Raycast(P(i) + Vector3.up * .15f, way, out RaycastHit hit, .6f, solid) && Mathf.Abs(hit.normal.y) < .6f) return true;
+            }
+            return false;
+        }
+        /// Something solid and upright ahead of him, at the height of his head.
+        private bool Wall(Vector3 way) { return Physics.Raycast(P(Chest) + Vector3.up * .12f, way, out RaycastHit hit, .62f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK) && Mathf.Abs(hit.normal.y) < .6f; }
+        /// The floor right below. Only when there is none he is under it, and then it is the one above. So nobody is pulled up through a car he lies under.
+        private static float Under(Vector3 at, float otherwise) { return Physics.Raycast(at + Vector3.up * .03f, Vector3.down, out RaycastHit hit, .7f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK) ? hit.point.y : Ground(at, otherwise); }
+        private static float Ground(Vector3 at, float otherwise) { return Physics.Raycast(at + Vector3.up * .45f, Vector3.down, out RaycastHit hit, 1f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK) ? hit.point.y : otherwise; }
+
+        /// Two bones between a joint and where the hand or the foot has to be. Gives back the elbow or the knee.
+        private static Vector3 Bend(Vector3 a, ref Vector3 h, float l1, float l2, Vector3 pole, float most = .985f)
+        {
+            Vector3 d = h - a; float l = Mathf.Max(.0001f, d.magnitude), far = Mathf.Clamp(l, Mathf.Abs(l1 - l2) + .03f, most * (l1 + l2)); d /= l; h = a + d * far;
+            float x = (l1 * l1 - l2 * l2 + far * far) / (2f * far); return a + d * x + Vector3.ProjectOnPlane(pole, d).normalized * Mathf.Sqrt(Mathf.Max(0f, l1 * l1 - x * x));
+        }
+
+        /// Elbows and knees are hinges. Given how a limb hangs on him at rest and where its upper half points now, this is the way the hinge lies then.
+        /// It turns toward what the lower half needs, but no further than a shoulder or a hip can, and the lower half has to live with that.
+        private static Vector3 Turned(Vector3 rest, Vector3 hinge, Vector3 upper, ref Vector3 lower, float most)
+        {
+            Vector3 lies = Quaternion.FromToRotation(rest, upper) * hinge; lies = Vector3.ProjectOnPlane(lies, upper).normalized; Vector3 need = Vector3.Cross(upper, lower); float bent = Vector3.Angle(upper, lower);
+            if (need.sqrMagnitude > .0004f) { need = need.normalized; lies = Quaternion.AngleAxis(Mathf.Clamp(Mathf.Atan2(Vector3.Dot(Vector3.Cross(lies, need), upper), Vector3.Dot(lies, need)) * Mathf.Rad2Deg, -most, most), upper) * lies; }
+            lower = Quaternion.AngleAxis(bent, lies) * upper; return lies;
+        }
+
+        private static Quaternion Lying(Vector3 fwd, Vector3 right, float pitch, float yaw, float roll)
+        {
+            Vector3 u = (fwd * Mathf.Cos(pitch) + Vector3.up * Mathf.Sin(pitch) + right * yaw).normalized; return Quaternion.LookRotation(Vector3.ProjectOnPlane(right * Mathf.Sin(roll) - Vector3.up * Mathf.Cos(roll), u).normalized, u);
+        }
+
+        /// Away from here, on his belly, slowly. A hand comes down and holds on, and only then does the body move, just as far as that arm pulls it.
+        /// Every part is led along the movement, the same way a body follows the one on another PC. Pushing him and moving his arms on top of that looked like a worm.
+        private bool Crawl(float t, float dt, float go)
+        {
+            if (_way == Vector3.zero)
+            {
+                _way = D(Chest, 0f, 1f, 0f); _way.y = 0f; if (_way.sqrMagnitude < .2f) { _way = Vector3.zero; return false; } _way = _way.normalized;
+                if (Wall(_way)) { _crawls = false; _body.Crawls = false; Plugin.Log.LogInfo("A wall right in front of him, stays there"); return false; }
+                _from = _root = P(Pelvis); _root.y = Ground(_root, _floor); for (int k = 0; k < 2; k++) _grip[k] = _palm[k].position;
+                // An arm that was hit is no good for this. And some press on their chest or belly all the way.
+                bool presses = HasWound && OnTrunk && (_body.Luck != 0 ? new System.Random(_body.Luck ^ 0x1b873593).NextDouble() : UnityEngine.Random.value) < .3;
+                _keeps = Hurt >= 0 ? Hurt : presses ? Nearest : -1; if (_keeps >= 0 && !Whole(1 - _keeps)) _keeps = -1;
+                Plugin.Safe("Loose joints", Loosen);
+            }
+            _crawled += dt; _body.CrawlAt = Time.time; Motion clip = Motion.Crawl;
+            if (Time.time >= _nextAhead)
+            {
+                // A wall is where it ends. Somebody else who lies there he crawls around, on the side that is free. An edge he does not see, he goes over it and falls.
+                _nextAhead = Time.time + .15f; if (_quit > 900f && Wall(_way)) { _quit = _t; Plugin.Log.LogInfo("Gives up at a wall"); }
+                int solid = EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK; Vector3 c = P(Chest), r0 = Vector3.Cross(Vector3.up, _way);
+                bool Free(Vector3 way) { return !Physics.Raycast(c + Vector3.up * .12f, way, out RaycastHit wall, .6f, solid) && !Plugin.I.Bodies.Somebody(_body, c + way * .55f); }
+                _blocked = !Free(_way); if (!_blocked) _yaw = 0f; else if (_yaw == 0f) _yaw = Free((_way + r0 * 1.3f).normalized) ? 1f : Free((_way - r0 * 1.3f).normalized) ? -1f : _side;
+                float low = Ground(P(Pelvis), _floor), high = Ground(c, low); _root.y = Mathf.MoveTowards(_root.y, low, .03f); _rise = Mathf.Clamp(Mathf.Atan2(high - low, .4f), -.5f, .5f);
+            }
+            if (_blocked) { _stuck += dt; _way = (Quaternion.AngleAxis(50f * _yaw * dt, Vector3.up) * _way).normalized; }
+            Vector3 fwd = _way, right = Vector3.Cross(Vector3.up, fwd);
+
+            if (clip != null) return Played(clip, t, dt, go, fwd);
+
+            // One round is a pull with each arm. Towards the end he gets slower, and the last one does not come.
+            if (go > .05f) _gait += (.45f + .55f * go) / (_gait < .5f ? 1.3f : 1.9f) * dt; // getting the first hand out goes quicker
+            float half = _gait * 2f, n = Mathf.Floor(half), at = n + Smooth((half - n - .25f) / .6f); int holds = (int)n % 2 == 0 ? 1 : 0; // the other arm reaches out meanwhile
+            _root += fwd * (.16f * (at - _pulled) * (_blocked ? .15f : Whole(holds) && holds != _keeps ? (n < 1f ? .35f : 1f) : 0f)); _pulled = at;
+            float s = Mathf.Sin(6.283f * _gait);
+            _pose[0] = Lying(fwd, right, _rise + .05f, -.10f * s, .10f * s); _pose[1] = Lying(fwd, right, _rise + .11f, .02f * s, 0f); _pose[2] = Lying(fwd, right, _rise + .15f, .12f * s, -.16f * s); _pose[3] = Lying(fwd, right, _rise + .45f, .10f * Mathf.Sin(3.14159f * _gait), 0f);
+            _to[0] = _root + Vector3.up * .155f; for (int i = 1; i < 4; i++) _to[i] = _to[i - 1] + _pose[i - 1] * _off[i];
+            for (int k = 0; k < 2; k++)
+            {
+                float sg = k == 0 ? -1f : 1f; Vector3 wide = right * sg; _to[4 + k] = _to[2] + _pose[2] * _off[4 + k]; _to[8 + k] = _to[0] + _pose[0] * _off[8 + k];
+                // The arm: out from under him, round the side and forward. Then that hand stays where it is.
+                float a = Mathf.Repeat(_gait + k * .5f, 1f); Vector3 hand;
+                if (a < .42f)
+                {
+                    Vector3 aim = _to[4 + k] + fwd * .40f + wide * .10f; if (!_reaches[k]) { _reaches[k] = true; _gripFrom[k] = _palm[k].position; _under2[k] = Ground(aim, _root.y); }
+                    aim.y = _under2[k] + .055f; float f = Smooth(a / .42f); hand = Vector3.Lerp(_gripFrom[k], aim, f) + (wide * .15f + Vector3.up * .07f) * Mathf.Sin(3.14159f * f); _grip[k] = hand;
+                }
+                else { if (_reaches[k]) { _reaches[k] = false; _out[k] = true; _grip[k].y = _under2[k] + .05f; if (Whole(k) && k != _keeps) _pulls++; } hand = _grip[k]; if (Whole(k) && k != _keeps) Hands.Touch(k, Vector3.down, (fwd + wide * .15f).normalized); }
+                // Elbow out to the side, forearm coming back in: that is how a man lies on his arms. Never under him.
+                Vector3 elbow = Bend(_to[4 + k], ref hand, (P(6 + k) - P(4 + k)).magnitude, (_palm[k].position - P(6 + k)).magnitude, wide + Vector3.up * .15f); elbow.y = Mathf.Max(elbow.y, _root.y + .075f);
+                Vector3 upper = (elbow - _to[4 + k]).normalized, fore = (hand - elbow).normalized;
+                if (k == _keeps)
+                {
+                    // This one stays pressed to the wound under him, and the other does all the work.
+                    upper = _pose[2] * new Vector3(.62f * sg, -.66f, .26f).normalized; fore = _pose[2] * new Vector3(-.84f * sg, .30f, .12f).normalized; elbow = _to[4 + k] + upper * (P(6 + k) - P(4 + k)).magnitude; elbow.y = Mathf.Max(elbow.y, _root.y + .075f);
+                }
+                Pass(k, k == _keeps || !_out[k]);
+                _hinge[2 + k] = Turned(_pose[2] * new Vector3(.63f * sg, -.27f, .73f).normalized, _pose[2] * new Vector3(-.58f, -.79f * sg, .21f * sg).normalized, upper, ref fore, 75f);
+                _to[6 + k] = elbow; _dir[4 + k] = upper; _dir[6 + k] = fore;
+                // The legs only drag along behind him. The one on the other side draws up a little every time this arm reaches out.
+                float b = Mathf.Repeat(_gait + (1 - k) * .5f, 1f), draw = b < .55f ? Mathf.Sin(3.14159f * Smooth(b / .55f)) : 0f, l1 = (P(10 + k) - P(8 + k)).magnitude, l2 = (_foot[k].position - P(10 + k)).magnitude;
+                if (!_steps[k] || b < .02f) { _steps[k] = true; _under3[k] = Ground(_to[8 + k] - fwd * .8f, _root.y); }
+                Vector3 foot = _to[8 + k] - fwd * ((l1 + l2) * (.996f - .030f * draw)) + wide * (.04f + .15f * draw); foot.y = _under3[k] + .10f;
+                Vector3 knee = Bend(_to[8 + k], ref foot, l1, l2, wide + Vector3.up * .1f, .996f); knee.y = Mathf.Max(knee.y, _root.y + .11f); Vector3 thigh = (knee - _to[8 + k]).normalized, shin = (foot - knee).normalized;
+                // A hip does not turn any further than this. What is missing for a flat shin, the foot comes off the floor.
+                _hinge[k] = Turned(_pose[0] * Vector3.down, _pose[0] * Vector3.right, thigh, ref shin, 40f); _to[10 + k] = knee; _dir[8 + k] = thigh; _dir[10 + k] = shin;
+            }
+            Vector3 gone = P(Pelvis) - _from; gone.y = 0f; _far = gone.magnitude; if (Muscle.Off) return true; // he follows somebody else's
+
+            Lead(.85f * Smooth(t / .5f) * Smooth(go * 1.6f), dt, t > 1.2f && go > .9f); return true;
+        }
+
+        private readonly Quaternion[] _lift = new Quaternion[12]; private float _worst, _most, _snag, _quit = 999f; private int _worstAt, _mostAt;
+        private static readonly int[] HangsOn = { -1, 0, 1, 2, 2, 2, 4, 5, 0, 0, 8, 9 };
+        private readonly Quaternion[] _spin = new Quaternion[12], _was = new Quaternion[12]; private readonly Vector3[] _link = new Vector3[12]; private Vector3 _hipsWere; private bool _full; private float _round = -1f, _blend = 1f;
+        private readonly Transform[,] _small = new Transform[2, 21]; private readonly Quaternion[,] _smallWas = new Quaternion[2, 21];
+
+        /// The way he lies right now, joint by joint. Everything that comes next grows out of this.
+        private void Remember()
+        {
+            _hipsWere = P(Pelvis); _was[0] = _rb[0].rotation; for (int i = 0; i < 12; i++) _lift[i] = Quaternion.identity;
+            for (int i = 1; i < 12; i++) { Quaternion on = Quaternion.Inverse(_rb[HangsOn[i]].rotation); _was[i] = on * _rb[i].rotation; _link[i] = on * (P(i) - P(HangsOn[i])); }
+        }
+
+        /// From the way he lay to the way the movement wants him, every joint by its share. Done joint by joint nothing is bent the long way round, and nothing gets longer or shorter.
+        private void Mix(float w)
+        {
+            if (w >= 1f) return; Vector3 at = Vector3.Lerp(_hipsWere, _to[0], w); Quaternion before = _spin[0]; var wants = new Quaternion[12]; for (int i = 0; i < 12; i++) wants[i] = _spin[i];
+            _spin[0] = Quaternion.Slerp(_was[0], before, w); _to[0] = at;
+            for (int i = 1; i < 12; i++)
+            {
+                int on = HangsOn[i]; _spin[i] = _spin[on] * Quaternion.Slerp(_was[i], Quaternion.Inverse(wants[on]) * wants[i], w); Vector3 hangs = _to[on] + _spin[on] * _link[i]; _to[i] = Vector3.Lerp(hangs, _to[i], w * w * w);
+            }
+            for (int i = 0; i < 4; i++) _pose[i] = _spin[i] * _frame[i];
+        }
+
+        private readonly float[] _ends = new float[12]; private float _nextEnds;
+        private Vector3 End(int i) { return i < 6 || i == 8 || i == 9 ? P(i + 2) : i < 8 ? _palm[i - 6].position : _foot[i - 10].position; }
+
+        /// No arm and no leg goes through the floor, on the way into the movement and all along it. Snow and dirt are not flat: every hand, elbow, knee and foot has its own floor.
+        private void Rise(float w)
+        {
+            if (Time.time >= _nextEnds) { _nextEnds = Time.time + .1f; for (int i = 4; i < 12; i++) _ends[i] = Mathf.Min(Under(End(i), _root.y), _root.y + .35f); }
+            float some = Smooth(w * 3f);
+            for (int i = 4; i < 12; i++)
+            {
+                bool arm = i < 8, upper = i < 6 || i == 8 || i == 9; Vector3 ends = upper ? P(i + 2) : arm ? _palm[i - 6].position : _foot[i - 10].position; float low = Mathf.Max(_root.y, _ends[i]) + (arm ? upper ? .065f : .05f : upper ? .10f : .09f) * some, l = (ends - P(i)).magnitude; Vector3 dir = _spin[i] * Vector3.left;
+                if (!upper && w < 1f) _to[i] = Vector3.Lerp(_to[i - 2] + _spin[i - 2] * Vector3.left * (P(i) - P(i - 2)).magnitude, _to[i], w * w * w);
+                Quaternion up = Quaternion.identity; Vector3 flat = new Vector3(dir.x, 0f, dir.z);
+                if (l > .05f && _to[i].y + dir.y * l < low && flat.sqrMagnitude > .0001f) { float y = Mathf.Clamp((low - _to[i].y) / l, -.95f, .95f); up = Quaternion.FromToRotation(dir, flat.normalized * Mathf.Sqrt(1f - y * y) + Vector3.up * y); }
+                _lift[i] = up = Quaternion.RotateTowards(_lift[i], up, 130f * Time.fixedDeltaTime); _spin[i] = up * _spin[i]; if (upper) _spin[i + 2] = up * _spin[i + 2];
+            }
+        }
+
+        /// An arm or a leg bone that points this way, with its hinge like that. The first axis of every such bone runs back along it, the third one is the hinge.
+        private static Quaternion Along(Vector3 dir, Vector3 hinge) { dir = dir.normalized; hinge = Vector3.ProjectOnPlane(hinge, dir).normalized; return Quaternion.LookRotation(hinge, Vector3.Cross(hinge, dir * -1f)); }
+
+        /// The crawl of the game itself, played slowly, on a body that hardly has the strength for it.
+        private bool Played(Motion clip, float t, float dt, float go, Vector3 fwd)
+        {
+            Quaternion lies = Quaternion.LookRotation((fwd + Vector3.up * Mathf.Tan(_rise)).normalized, Vector3.up); Vector3 p; Quaternion q;
+            if (_round < 0f)
+            {
+                // It starts with the picture that is closest to the way his joints are now.
+                Remember(); float best = 1e9f, most = 0f; var all = new Quaternion[12];
+                for (int f = 0; f < 48; f++)
+                {
+                    float off = 0f, worst = 0f; for (int i = 0; i < 12; i++) clip.At(f / 48f, i, out p, out all[i]);
+                    for (int i = 1; i < 12; i++) { float turn = Quaternion.Angle(_was[i], Quaternion.Inverse(all[HangsOn[i]]) * all[i]); off += turn * turn; if (i > 3) worst = Mathf.Max(worst, turn); }
+                    if (off < best) { best = off; most = worst; _round = f / 48f; }
+                }
+                clip.At(_round, 0, out p, out q); Vector3 back = lies * p; _root.x = _hipsWere.x - back.x; _root.z = _hipsWere.z - back.z; _blend = Mathf.Clamp(.6f + most / 110f, 1f, 2.1f); _limp = 1f; Hands.Led = true;
+                for (int k = 0; k < 2; k++) for (int j = 0; j < 21; j++) if (_body.Bones.TryGetValue("Base Human" + (k == 0 ? "L" : "R") + Motion.Fine[j], out Transform s) && s != null) { _small[k, j] = s; _smallWas[k, j] = s.localRotation; }
+                if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Into the crawl in " + _blend.ToString("0.0") + " s, the joint that is furthest off has to turn " + most.ToString("0") + " degrees");
+            }
+            float w = Smooth(t / _blend), speed = go > .05f ? (.20f + .22f * go) * (_keeps >= 0 ? .8f : 1f) * Smooth((t - .4f * _blend) / (.6f * _blend)) : 0f, was = _round; _round += speed * dt / clip.Length; if ((int)(_round * 2f) > (int)(was * 2f)) _pulls++;
+            if (!_blocked) _root += fwd * (clip.Travel * (_round - was));
+            for (int i = 0; i < 12; i++)
+            {
+                clip.At(_round, i, out p, out q); _to[i] = _root + lies * p + Vector3.up * .04f; _spin[i] = lies * q; if (i < 4) _pose[i] = _spin[i] * _frame[i];
+                _to[i].y = Mathf.Max(_to[i].y, _root.y + (i == 6 || i == 7 ? .065f : i > 9 ? .09f : i > 7 ? .11f : .15f)); // the parts of a body are thicker than its bones
+            }
+            // With the last of his strength the head goes down. Otherwise he would lie there dead and look ahead.
+            if (go < 1f) { _spin[3] = Quaternion.Slerp(_spin[3], _pose[2] * Quaternion.AngleAxis(-6f, Vector3.right) * Quaternion.Inverse(_frame[3]), Smooth((1f - go) * 1.25f)); _pose[3] = _spin[3] * _frame[3]; }
+            if (_keeps >= 0)
+            {
+                int k = _keeps; float sg = k == 0 ? -1f : 1f;
+                Vector3 upper = _pose[2] * new Vector3(.62f * sg, -.66f, .26f).normalized, fore = _pose[2] * new Vector3(-.84f * sg, .30f, .12f).normalized; _to[6 + k] = _to[4 + k] + upper * (P(6 + k) - P(4 + k)).magnitude; _to[6 + k].y = Mathf.Max(_to[6 + k].y, _root.y + .075f);
+                Vector3 hinge = Turned(_pose[2] * new Vector3(.63f * sg, -.27f, .73f).normalized, _pose[2] * new Vector3(-.58f, -.79f * sg, .21f * sg).normalized, upper, ref fore, 75f); _spin[4 + k] = Along(upper, hinge * -1f); _spin[6 + k] = Along(fore, hinge * -1f);
+            }
+            for (int k = 0; k < 2; k++) Pass(k, k == _keeps || t < _blend + .2f || _slip[k] > 0f); Mix(w); Rise(w);
+            Vector3 gone = P(Pelvis) - _from; gone.y = 0f; _far = gone.magnitude; float end = Smooth(go * 1.6f);
+            if (go > .02f) for (int k = 0; k < 2; k++) for (int j = 0; j < 21; j++)
+            {
+                Transform s = _small[k, j]; if (s == null || Off(j > 2 && j < 6 ? 10 + k : 6 + k)) continue; Quaternion now = Quaternion.Slerp(_smallWas[k, j], j > 5 || (k == _keeps && j < 3) ? Hands.Slack(k, j, _smallWas[k, j]) : clip.Small(_round, k, j), w);
+                if (j != 3) s.localRotation = now; // the shin hangs on the third one: moving that would tug at his leg every step
+            }
+            if (Muscle.Off) return true; _full = true; Lead(.88f * Smooth(t / .3f) * end, dt, t > _blend && go > .9f); _full = false; if (t > .4f) Slip(dt);
+            // Caught on something, and there is no way out of it. Then he does not pull any longer.
+            _snag = t > _blend && _worst > 60f ? _snag + dt : 0f; if (_snag > 1f && _quit > 900f) { _quit = _t; Plugin.Log.LogInfo("Gives up, something holds his " + Names[_worstAt] + ", " + _worst.ToString("0") + " degrees off"); }
+            if (t > _blend && go > .9f && _worst > _most) { _most = _worst; _mostAt = _worstAt; } return true;
+        }
+
+        /// Every part goes where the movement has it and turns the way it should lie, as fast as a man can and no faster.
+        private void Lead(float much, float dt, bool count)
+        {
+            float stiff = .4f * Mathf.Min(1f, dt / .02f) / dt; _worst = 0f;
+            for (int i = 0; i < 12; i++)
+            {
+                if (Off(i)) continue;
+                Vector3 p = P(i), turn;
+                if (i < 4 || _full)
+                {
+                    Quaternion e = i < 4 ? _pose[i] * Quaternion.Inverse(_rb[i].rotation * _frame[i]) : _spin[i] * Quaternion.Inverse(_rb[i].rotation); if (e.w < 0f) e = new Quaternion(-e.x, -e.y, -e.z, -e.w); var v = new Vector3(e.x, e.y, e.z); float m = v.magnitude; turn = m < .0005f ? Vector3.zero : v * (2f * Mathf.Atan2(m, e.w) / m); float deg = 2f * Mathf.Atan2(m, e.w) * Mathf.Rad2Deg; _offs[i] = deg; if (i > 3 && deg > _worst) { _worst = deg; _worstAt = i; }
+                }
+                else
+                {
+                    Vector3 end = i < 6 ? P(i + 2) : i < 8 ? _palm[i - 6].position : i < 10 ? P(i + 2) : _foot[i - 10].position, now = (end - p).normalized, then = _dir[i].normalized; turn = Vector3.Cross(now, then); float m = turn.magnitude; turn = m < .0005f ? Vector3.zero : turn * (Mathf.Atan2(m, Vector3.Dot(now, then)) / m);
+                    if (i < 6 || i == 8 || i == 9)
+                    {
+                        // The whole limb turns until the hinge lies the right way. Without it the shin can not go where it should.
+                        Vector3 need = _hinge[i > 7 ? i - 8 : i - 2], have = Vector3.ProjectOnPlane(_rb[i].rotation * (i > 7 ? Vector3.forward : Vector3.back), then); // the third axis of the bone, in every arm and leg of the game
+                        if (have.sqrMagnitude > .01f) turn += then * Mathf.Atan2(Vector3.Dot(Vector3.Cross(have, need), then), Vector3.Dot(have, need));
+                    }
+                }
+                if (count) { _miss += (_to[i] - p).magnitude; _seen++; }
+                turn = Vector3.ClampMagnitude(turn * stiff, 7f); Vector3 want = Vector3.ClampMagnitude((_to[i] - p) * stiff, 2.2f); want.y = Mathf.Min(want.y, .7f); want += Vector3.Cross(turn, (Vector3)_rb[i].worldCenterOfMass - p); want.y += 9.81f * dt;
+                Vector3 goes = Vector3.Lerp(_rb[i].velocity, want, much); goes.y = Mathf.Min(goes.y, 1f); _rb[i].velocity = goes; _rb[i].angularVelocity = Vector3.Lerp(_rb[i].angularVelocity, turn, much);
+            }
+        }
+
+        private readonly bool[] _passes = new bool[4]; private readonly float[] _slip = new float[4], _offs = new float[12]; private int _slips;
+        /// An arm that has to come out from under him must not push against the floor meanwhile: it would prop him up like a pole.
+        private void Pass(int k, bool on)
+        {
+            if (_passes[k] == on) return; _passes[k] = on; int a = k < 2 ? 4 + k : 6 + k; foreach (int i in new[] { a, a + 2 }) if (_rb[i] != null && !Off(i)) _rb[i].detectCollisions = !on;
+        }
+        /// An arm or a leg that catches on something on the floor is turned right round by it and does not come back. So it slips past, and is solid again once it is where it belongs.
+        private void Slip(float dt)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                int a = k < 2 ? 4 + k : 6 + k; float off = Mathf.Max(_offs[a], _offs[a + 2]);
+                if (off > 35f && _slip[k] <= 0f) { _slip[k] = .5f; _slips++; } else if (off > 20f && _slip[k] > 0f) _slip[k] = .3f; else _slip[k] = Mathf.Max(0f, _slip[k] - dt);
+                if (k > 1) Pass(k, _slip[k] > 0f);
+            }
+        }
+        private void Solid()
+        {
+            for (int k = 0; k < 4; k++) { int q = k; if (_passes[k]) Plugin.Safe("Solid arms", () => { if (Buried(q) < .01f) Pass(q, false); else { _digs = true; if (!_sinking.Contains(this)) { _sinking.Add(this); if (_calm < Time.time) { _ended = Time.time - 9f; _calm = Time.time + .1f; } } } }); }
+        }
+        private bool _digs;
+        /// How deep an arm or a leg is under the ground. A floor only holds from above: made solid down there, the limb would hang below it for good.
+        private float Buried(int k)
+        {
+            float deep = -9f; int a = k < 2 ? 4 + k : 6 + k;
+            foreach (int i in new[] { a, a + 2 }) { if (_rb[i] == null || Off(i)) continue; float r = k < 2 ? .03f : .05f; foreach (Vector3 at in new[] { P(i), End(i) }) { float floor = Under(at, at.y - 1f); deep = Mathf.Max(deep, floor <= at.y ? Mathf.Min(0f, floor + r - at.y) : floor + r - at.y); } }
+            return deep;
+        }
+        /// Whatever is down there comes up again, and is solid from then on.
+        private void Dig()
+        {
+            bool any = false;
+            for (int k = 0; k < 4; k++)
+            {
+                float deep = Buried(k); int a = k < 2 ? 4 + k : 6 + k; if (deep < (_passes[k] ? .01f : .07f)) { if (_passes[k]) Pass(k, false); continue; }
+                any = true; Pass(k, true); foreach (int i in new[] { a, a + 2 }) { Rigidbody b = _rb[i]; if (b == null || b.isKinematic || Off(i)) continue; Vector3 v = b.velocity; v.y = Mathf.Max(v.y, Mathf.Clamp(deep * 7f, .2f, 1.3f)); b.velocity = v; }
+            }
+            _digs = any;
+        }
+
+        private bool _rolled; private float _rho = 99f, _hips, _goal;
+        /// Turning over, led from start to end: the shoulders go first and the hips follow, arms folded in front of him, knees a little bent.
+        /// rho is how far he has turned: nothing on his belly, half a round on his back. True as long as he is at it.
+        private bool Over(float t, float dt, bool look)
+        {
+            if (_rho > 50f)
+            {
+                _way = D(Chest, 0f, 1f, 0f); _way.y = 0f; if (_way.sqrMagnitude < .2f) { _way = Vector3.zero; return t < 1.5f; } _way = _way.normalized;
+                Vector3 front = D(Chest, 0f, 0f, 1f), r0 = Vector3.Cross(Vector3.up, _way), from = P(Chest) + Vector3.up * .1f; int solid = EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK; _rho = Mathf.Atan2(Vector3.Dot(front, r0), -front.y);
+                // He moves to the one side while he faces the other. Not into a wall that is right beside him.
+                float s = _side; if (Physics.Raycast(from, r0 * -s, out RaycastHit _, .7f, solid) && !Physics.Raycast(from, r0 * s, out RaycastHit _, .7f, solid)) s = -s;
+                if (_crawls) { _goal = 0f; if (Mathf.Abs(_rho) > 2.6f) { float way = -s; if (_rho * way < 0f) _rho += way * 6.2832f; } } else { _goal = s * (3.14159f - _rest); _side = -s; }
+                _hips = _rho; _root = P(Pelvis); _root.y = Ground(_root, _floor); Plugin.Safe("Loose joints", Loosen); Remember();
+            }
+            if (look) _root.y = Mathf.MoveTowards(_root.y, Ground(P(Pelvis), _floor), .06f); Pass(0, true); Pass(1, true);
+            Vector3 fwd = _way, right = Vector3.Cross(Vector3.up, fwd); float left = _goal - _rho, sign = Mathf.Sign(left);
+            float step = sign * Mathf.Min(Mathf.Abs(left), 2.4f * Smooth(t / .44f) * dt * Mathf.Min(1f, .25f + Mathf.Abs(left) * 1.5f)); _rho += step; _root -= right * (.15f * step);
+            _hips = Mathf.MoveTowards(_hips, Mathf.Abs(_goal - _rho) < .02f ? _goal : _rho - sign * .35f, 2.75f * dt); if (Mathf.Abs(_goal - _hips) < .03f && Mathf.Abs(_goal - _rho) < .03f) _stay += dt;
+            float High(float r) { float q = Mathf.Sin(r); return .15f + .02f * Mathf.Cos(r) + .07f * q * q; }
+            _pose[0] = Lying(fwd, right, 0f, 0f, _hips); _pose[1] = Lying(fwd, right, 0f, 0f, (_hips + _rho) * .5f); _pose[2] = Lying(fwd, right, .02f, 0f, _rho); _pose[3] = Lying(fwd, right, 0f, 0f, _rho);
+            _to[0] = _root + Vector3.up * High(_hips); for (int i = 1; i < 4; i++) _to[i] = _to[i - 1] + _pose[i - 1] * _off[i];
+            for (int k = 0; k < 2; k++)
+            {
+                float sg = k == 0 ? -1f : 1f; _to[4 + k] = _to[2] + _pose[2] * _off[4 + k]; _to[8 + k] = _to[0] + _pose[0] * _off[8 + k];
+                Vector3 upper = _pose[2] * new Vector3(.42f * sg, -.72f, .50f).normalized, fore = _pose[2] * new Vector3(-.72f * sg, .42f, .45f).normalized, thigh = _pose[0] * new Vector3(.06f * sg, -1f, .18f).normalized, shin = _pose[0] * new Vector3(.03f * sg, -1f, -.22f).normalized;
+                _hinge[2 + k] = Turned(_pose[2] * new Vector3(.63f * sg, -.27f, .73f).normalized, _pose[2] * new Vector3(-.58f, -.79f * sg, .21f * sg).normalized, upper, ref fore, 75f); _hinge[k] = Turned(_pose[0] * Vector3.down, _pose[0] * Vector3.right, thigh, ref shin, 40f);
+                _dir[4 + k] = upper; _dir[6 + k] = fore; _dir[8 + k] = thigh; _dir[10 + k] = shin; _to[6 + k] = _to[4 + k] + upper * (P(6 + k) - P(4 + k)).magnitude; _to[10 + k] = _to[8 + k] + thigh * (P(10 + k) - P(8 + k)).magnitude;
+            }
+            for (int i = 4; i < 12; i++) _to[i].y = Mathf.Max(_to[i].y, _root.y + .07f);
+            if (_stay > .15f && (_worst < 35f || _stay > 1.2f) || t > 4f) { _rolled = true; _way = Vector3.zero; if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Turned over in " + t.ToString("0.0") + " s, chest " + (P(Chest).y - _root.y).ToString("0.00") + " m above the floor, worst joint off by " + _worst.ToString("0") + " degrees (" + Names[_worstAt] + ")"); return false; }
+            for (int i = 0; i < 4; i++) _spin[i] = _pose[i] * Quaternion.Inverse(_frame[i]);
+            for (int k = 0; k < 2; k++) { _spin[4 + k] = Along(_dir[4 + k], _hinge[2 + k] * -1f); _spin[6 + k] = Along(_dir[6 + k], _hinge[2 + k] * -1f); _spin[8 + k] = Along(_dir[8 + k], _hinge[k]); _spin[10 + k] = Along(_dir[10 + k], _hinge[k]); }
+            Mix(Smooth(t / .8f)); Rise(Smooth(t / .8f)); if (!Muscle.Off) { _full = true; Lead(.88f * Smooth(t / .3f), dt, false); _full = false; if (t > .4f) Slip(dt); } return true;
+        }
+        private float _stay, _turnAt;
+
+        private float _rest = .3f;
         private void Roll(float t, float dt, float calm, float strength)
         {
             Vector3 axis = Vector3.ProjectOnPlane(D(Chest, 0f, 1f, 0f) + D(Pelvis, 0f, 1f, 0f), Vector3.up);
@@ -4883,13 +5626,13 @@ namespace OpusFX
             if (length < .8f) return; // not lying down flat
             axis /= length;
             Vector3 side = Vector3.Cross(axis, Vector3.up);
-            bool gasp = _kind == Kind.Gasp; float over = _turns ? Smooth(t / 1.5f) : 1f;
+            bool gasp = _kind == Kind.Gasp;
             float pace = _kind == Kind.Agony ? 2f : _kind == Kind.Choke ? 2.7f : 9f, wide = _kind == Kind.Agony ? 1.25f : _kind == Kind.Choke ? 1f : .8f;
             float swing = Mathf.Sin(6.283f * t / pace) * _side; swing = Mathf.Sign(swing) * Mathf.Pow(Mathf.Abs(swing), .7f);
             // On his back or side a lung shot lies still and only heaves; the others rock and end up on one side.
             float angle = _face < 0f ? Mathf.Lerp((gasp ? .45f * Mathf.Sin(6.283f * t / 3f) * _side : wide * .8f * swing), .2f * _side, calm) : gasp ? .9f * _side : Mathf.Lerp(wide * swing, 1.5f * _side, calm);
-            if (over < 1f) { angle = Mathf.Lerp(3.14159f * _side, angle, over); strength = Mathf.Max(strength, Mathf.Min(1f, t / .35f) * Mathf.Min(1.2f, Plugin.StruggleForce.Value)); }
-            float limit = over < 1f ? 135f : 90f;
+            if (_crawls) angle = 0f; else if (_turns) angle = _rest > 1f ? _rest * _side : Mathf.Lerp(.35f * swing, _rest * _side, calm); // and there he stays
+            const float limit = 90f;
             Vector3 want = Vector3.up * (Mathf.Cos(angle) * _face) + side * Mathf.Sin(angle);
             foreach (int i in new[] { Chest, Pelvis })
             {
@@ -4899,7 +5642,7 @@ namespace OpusFX
                 // No more braking than the part can take in one physics step.
                 float brake = Mathf.Min(4.8f, .5f * _inertia[i] / dt);
                 float twist = Mathf.Clamp(180f * off - brake * Vector3.Dot(_rb[i].angularVelocity, axis), -limit, limit) * (i == Chest ? 1f : .75f) * strength;
-                _rb[i].AddTorque(axis * twist);
+                _rb[i].Twist(axis * twist);
             }
         }
 
@@ -4907,23 +5650,34 @@ namespace OpusFX
         private static float Smooth(float x) { return Mathf.SmoothStep(0f, 1f, x); }
     }
 
+    /// Whatever sounds he dies with: these are the strings the rest of the mod pulls.
+    internal interface IDying { Body Body { get; } bool Fighting { get; } void Silence(); void Fixed(float dt); void Hurt(float power); bool Tick(bool standing); void Dispose(); }
+
     /// The end of one bot: groans in his own voice while he falls, grunts when hit again, then the struggle on the ground.
-    internal class Dying
+    internal class Dying : IDying
     {
-        internal readonly Body Body;
+        public Body Body { get; }
         private readonly Transform _head;
         private readonly Rigidbody _hips;
         private readonly GameObject _go;
-        private readonly AudioSource _voice, _throat, _grunt;
+        private readonly AudioSource _voice, _throat, _grunt, _own;
         private readonly AudioLowPassFilter _wall;
         private readonly TagBank _hurt;
         private readonly Struggle _struggle;
-        private readonly Sound _fight, _last;
+        private readonly Sound _last; private Sound _fight;
         private readonly Struggle.Kind _kind;
-        private readonly float _start, _groanVolume, _cut;
+        private readonly float _start, _groanVolume; private float _cut;
         private readonly string _who;
-        private readonly float _lastFrom; private readonly bool _rattle;
+        private readonly float _lastFrom; private readonly bool _rattle, _quiet;
         private float _pitch, _lastPitch = .9f, _nextListen, _loudest = .001f;
+        // How loud his own voice is, and how loud our sounds are next to it. Every voice of the game is recorded differently.
+        // Everything that went over the desk, so it carries in a raid. All of it stops at the same point, or the gurgle would catch up with his voice.
+        private static float Boost { get { return Mathf.Min(2.8f, 1f / (.36f * Mathf.Max(.1f, Plugin.VoiceVolume.Value))); } }
+        private const float Share = .5f, Ours = .092f; // ours next to his own voice, and how loud ours are recorded
+        private float His { get { float m = _ownMean.Mean; return m > 0f ? m : _hisLevel.Mean * .6f; } } private Level _ownMean;
+        private struct Level { internal float Top, Sum; internal int Count; internal void Add(float l) { Top = Mathf.Max(Top, l); if (l > .15f * Top && l > .0005f) { Sum += l * l; Count++; } } internal float Mean { get { return Count > 5 ? Mathf.Sqrt(Sum / Count) : 0f; } } }
+        private Level _hisLevel, _ourLevel; private float _gain = .3f, _nextLevel; private int _round; private static readonly Dictionary<string, float> Gains = new Dictionary<string, float>();
+
         private float _taken, _down = -1f, _began = -1f, _duckUntil, _nextGrunt, _nextLook, _muffle = 1f, _fade = 1f;
         private bool _groaning, _breathing, _silent;
 
@@ -4938,7 +5692,7 @@ namespace OpusFX
             _go = new GameObject("OpusFX voice");
             _go.transform.position = _head.position;
             AudioSource like = speech != null ? speech.Source1 : null;
-            _voice = Source(_go, like); _grunt = Source(_go, like); _throat = Source(_go, like);
+            _voice = Source(_go, like); _grunt = Source(_go, like); _throat = Source(_go, like); _own = Source(_go, like); _glue = Source(_go, like);
             _wall = _go.AddComponent<AudioLowPassFilter>(); // Unity only accepts this after the sources
             if (_wall != null) _wall.cutoffFrequency = 22000f;
 
@@ -4950,7 +5704,8 @@ namespace OpusFX
                 TagBank breaths = Bank(speaker, EPhraseTrigger.OnBreath);
                 if (breaths != null && breaths.Clips != null)
                     breath = breaths.Clips.Where(c => c != null && c.Clip != null && c.Clip.length > 3f && (c.Mask & (int)(ETagStatus.Dying | ETagStatus.BadlyInjured)) != 0).OrderByDescending(c => c.Mask & (int)ETagStatus.Dying).FirstOrDefault(); });
-            _hurt = hurt;
+            Plugin.Safe("His own coughs", () => { Own(_coughs, speaker, EPhraseTrigger.OnCough); Own(_coughs, speaker, EPhraseTrigger.OnTearGasCough); Own(_groans, speaker, EPhraseTrigger.HurtNearDeath); Own(_groans, speaker, EPhraseTrigger.OnAgony); });
+            _hurt = hurt; if (_who != null && Gains.TryGetValue(_who, out float known)) _gain = known; // heard this voice before
             if (groan != null) { _voice.clip = groan.Clip; _groanVolume = Mathf.Min(.42f, groan.Volume * .85f); groan.Clip.LoadAudioData(); }
 
             // What happens on the ground depends on where he was hit.
@@ -4965,22 +5720,24 @@ namespace OpusFX
                 string[] pool = d.Part == EBodyPart.Chest ? new[] { "C1", "C1", "C2", "C2", "C3", "C5", "C5", "OWN" } : d.Part == EBodyPart.Stomach ? new[] { "OWN", "OWN", "C4", "C4", "C1" } : new[] { "OWN", "OWN", "C4", "C2" };
                 name = pool[UnityEngine.Random.Range(0, pool.Length)];
                 if (name == "OWN" && second == null) name = "C4";
-                if (name == "OWN") { second.Clip.LoadAudioData(); _fight = new Sound { Clip = second.Clip, Length = second.Clip.length }; }
+                if (name == "OWN" && _groans.Count >= 3) _fight = Sound.Get("C4"); // his groans all go over the desk
+                else if (name == "OWN") { second.Clip.LoadAudioData(); _fight = new Sound { Clip = second.Clip, Length = second.Clip.length }; }
                 else _fight = Sound.Get(name);
                 _kind = name == "C2" ? Struggle.Kind.Gasp : name == "C4" ? Struggle.Kind.Weak : name == "OWN" ? Struggle.Kind.Agony : Struggle.Kind.Choke;
                 if (_fight != null) _cut = Mathf.Min(5f, _fight.Length) * UnityEngine.Random.Range(.75f, 1f);
             }
             if (fights || UnityEngine.Random.value < .4f * Mathf.Min(1f, Plugin.StruggleChance.Value / 50f)) 
             {
-                // Half of them rattle, tuned to their voice. The others just breathe out the way they always did.
-                if (breath != null && UnityEngine.Random.value < .5f)
+                // Fewer than half of those who fought rattle at the end. The others just run out of air: nothing healthy comes after that.
+                if (fights && UnityEngine.Random.value > .45f && Sound.Get("B1") is Sound still) { _quiet = true; _last = new Sound { Clip = still.Clip, Length = 1.3f, Beat = new float[80] }; }
+                else if (!fights && breath != null && UnityEngine.Random.value < .5f)
                 {
                     breath.Clip.LoadAudioData();
                     float length = Mathf.Min(breath.Clip.length, UnityEngine.Random.Range(2.4f, 3.4f));
                     _last = new Sound { Clip = breath.Clip, Length = length };
                     _lastFrom = UnityEngine.Random.Range(0f, Mathf.Max(0f, breath.Clip.length - length - .2f));
                 }
-                else { _last = Sound.Get("B1"); _rattle = true; }
+                else { _last = Sound.Get("B1"); _rattle = _last != null; if (_rattle) Breathe(); }
             }
             if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Dying: hit in the " + d.Part + " with power " + power.ToString("0.0") + (_struggle.HasWound ? ", hand can reach it" : "") + (d.Guess ? ", place guessed" : "") + ", " + (_fight != null ? name + " " + _kind : _last != null ? "one last breath" : "quiet") + (_struggle.Ready ? "" : ", but no movement: parts missing"));
         }
@@ -5017,13 +5774,126 @@ namespace OpusFX
             return all.Length == 0 ? null : all[UnityEngine.Random.Range(0, all.Length)];
         }
 
-        internal bool Fighting { get { return !_silent && _struggle.Going; } }
-        internal void Silence() { _silent = true; _struggle.Stop(); }
+        public bool Fighting { get { return !_silent && _struggle.Going; } }
+        public void Silence() { _silent = true; _struggle.Stop(); }
 
-        internal void Fixed(float dt) { if (!_silent && !Body.Cut.Contains(Limb.Head)) _struggle.Step(dt); }
+        public void Fixed(float dt) { if (!_silent && !Body.Cut.Contains(Limb.Head)) _struggle.Step(dt); }
+
+        // ---- in his own voice: the game has coughs and groans for everybody, played from the game itself. Ours is only what gurgles underneath.
+        private readonly List<TaggedClip> _coughs = new List<TaggedClip>(), _groans = new List<TaggedClip>(); private TaggedClip _ownLast, _ownBefore, _ownNext; private bool _nextCough; private Blend _tail; private float _fading, _worse; private int _stage; private bool _gets, _dull; private bool Quick { get { return !_gets && _kind != Struggle.Kind.Weak; } } private bool Strict { get { return _gets || _kind != Struggle.Kind.Weak; } } private AudioSource _glue; private int _step; private float _ownStart, _nextStep, _nextOwn, _ownUntil, _ownLevel, _ownTop = .001f, _nextOwnListen; private int _ownCount;
+        private bool HasOwn { get { return _coughs.Count + _groans.Count > 0; } }
+
+        private static void Own(List<TaggedClip> to, BaseSpeaker speaker, EPhraseTrigger what)
+        {
+            TagBank bank = Bank(speaker, what); if (bank == null || bank.Clips == null) return;
+            foreach (TaggedClip c in bank.Clips) if (c != null && c.Clip != null && c.Clip.length > .15f && c.Clip.length < 5f && to.Count < 16) { to.Add(c); c.Clip.LoadAudioData(); }
+        }
+
+        /// One after the other with a breath in between, never the same one twice in a row, and less and less of it towards the end.
+        private void Voice(float now, float age, float volume, float duck)
+        {
+            bool on = _began >= 0f && !_breathing && !_silent;
+            // It only ever gets worse. How long he crawls is known late, so that must not make him better again.
+            if (on && !_gets && age < 1f) _gets = _fight != null && _struggle.MayCrawl;
+            if (on) _worse = Mathf.Max(_worse, Mathf.Clamp01(age / Mathf.Max(_gets ? 6.5f * _pitch : .5f, _cut))); float gone = _worse;
+            // The glue is made on the side, one clip at a time.
+            if (HasOwn && now >= _nextStep && _step < 400) { _nextStep = now + .02f; int all = _coughs.Count + _groans.Count, i = _step++ % all; AudioClip k = (i < _coughs.Count ? _coughs[i] : _groans[i - _coughs.Count]).Clip; if (k != null) { Blend m = Blend.Of(k); m.Cough = i < _coughs.Count; m.Step(k); }
+                if (_step % 4 == 0 || i == all - 1) { float[] tone = HisTone(); if (tone != null) { Desk.Ours(_who, _fight, tone); Desk.Ours(_who, _last, tone); } } }
+            if (on && HasOwn)
+            {
+                float left = (_cut - age) / Mathf.Max(.3f, _pitch);
+                if (_ownNext == null && now > _ownUntil - .1f && now > _nextOwn - .9f)
+                {
+                    // How he goes decides what it is mostly: coughing, groaning, or both.
+                    float cough = _kind == Struggle.Kind.Choke ? .78f : _kind == Struggle.Kind.Gasp ? .45f : _kind == Struggle.Kind.Weak ? .25f : .08f; cough *= 1f - .35f * gone;
+                    _nextCough = _groans.Count == 0 || (_coughs.Count > 0 && UnityEngine.Random.value < cough); List<TaggedClip> from = _nextCough ? _coughs : _groans;
+                    float room = left - Mathf.Max(0f, _nextOwn - now); TaggedClip c = null; for (int i = 0; i < 12 && (c == null || c == _ownLast || c.Clip.length > room + .4f); i++) c = from[UnityEngine.Random.Range(0, from.Count)];
+                    if (c.Clip.length < room + .5f) { c = Strict ? Short(from, room) ?? Ready(c, from, room) : Ready(c, from, room); _ownNext = c; } else _nextOwn = now + 1.5f;
+                }
+                if (_ownNext != null && now >= _nextOwn)
+                {
+                    TaggedClip c = _ownNext; _ownNext = null; _ownBefore = _ownLast; _ownLast = c; _ownCount++; _ownStart = now; _ownUntil = now + c.Clip.length; _ownLevel = Loud(c, gone) * UnityEngine.Random.Range(.88f, 1f); _ownTop = .001f;
+                    Blend own = Blend.Of(c.Clip); _tail = own.Ready ? own : null; if (_tail != null) _ownUntil = Mathf.Min(_ownUntil, now + own.End + .15f);
+                    // Once there is blood in his throat it stays there: never a clear sound again, and less and less air for it.
+                    _stage = Mathf.Max(_stage, Strict ? gone < .22f ? 0 : gone < .6f ? 1 : 2 : _ownCount == 1 ? 0 : gone < .45f ? 1 : 2); int drowned = _stage; if (drowned > 0) _ownUntil = Mathf.Min(_ownUntil, now + (_tail != null ? .1f : 0f) + (drowned == 1 ? UnityEngine.Random.Range(1.5f, 2.1f) : UnityEngine.Random.Range(.9f, 1.4f)));
+                    if (_kind == Struggle.Kind.Weak) _ownLevel *= .8f; bool fit = Quick && _tail != null && own.Fit[0] != null; if (fit) _ownUntil = now + own.FitEnd + .02f;
+                    if (Strict) _ownUntil = Mathf.Min(_ownUntil, now + Mathf.Min(left, drowned == 0 ? 1.5f : 1.45f));
+                    _own.Stop(); _own.clip = fit ? own.Fit[drowned] : _tail == null ? c.Clip : drowned == 0 || own.Wet == null ? own.Whole : drowned == 1 ? own.Wet : own.Drowned; _own.pitch = UnityEngine.Random.Range(.98f, 1.01f) * Mathf.Lerp(1f, .93f, gone); _own.volume = _ownLevel * volume * duck; _own.Play(); if (_nextCough) _struggle.Jolt();
+                    float wait = _kind == Struggle.Kind.Choke ? UnityEngine.Random.Range(.8f, 1.7f) : _kind == Struggle.Kind.Agony ? UnityEngine.Random.Range(.8f, 1.5f) : UnityEngine.Random.Range(1f, 2f); if (Quick) wait = UnityEngine.Random.Range(.45f, .9f); else if (_gets && gone < .4f) wait *= .6f; _nextOwn = _ownUntil + wait * (1f + .7f * gone);
+                }
+            }
+            bool fits = Quick && _tail != null && _tail.Fit[0] != null && _ownUntil - _ownStart < 1.4f; // ends by itself
+            _own.volume = on ? _ownLevel * volume * duck * Mathf.SmoothStep(0f, 1f, (_ownUntil - now) / (fits ? .12f : _gets ? .3f : .45f)) : Mathf.MoveTowards(_own.volume, 0f, Time.deltaTime * .45f);
+            // His body goes along with it.
+            if (now >= _nextOwnListen) { _nextOwnListen = now + .035f; if (now < _ownUntil && on && _own.volume > .02f) { float l = Ear.Listen(_own, _who) / _own.volume; _ownTop = Mathf.Max(_ownTop * .99f, l); _struggle.Live = Mathf.Clamp01(l / _ownTop); if (_ownMean.Count < 600) _ownMean.Add(l); } else _struggle.Live = 0f; }
+        }
+
+        /// One that went over the desk, when there is one. The others are as loud as the game has them.
+        private TaggedClip Ready(TaggedClip c, List<TaggedClip> from, float room)
+        {
+            if (Blend.Of(c.Clip).Ready) return c; TaggedClip best = null; int seen = 0;
+            foreach (TaggedClip o in from) if (o.Clip != null && o != _ownLast && o.Clip.length < room + .5f && Blend.Of(o.Clip).Ready && UnityEngine.Random.Range(0, ++seen) == 0) best = o;
+            return best ?? c;
+        }
+
+        /// While he crawls: he starts with a short one, and the long ones stay out of it.
+        private TaggedClip Short(List<TaggedClip> from, float room)
+        {
+            var can = new List<TaggedClip>(); foreach (TaggedClip o in from) if (o.Clip != null && o != _ownLast && o != _ownBefore) { Blend b = Blend.Of(o.Clip); if (b.Ready && (Quick && b.Fit[0] != null ? b.FitEnd : b.End) < room + .2f) can.Add(o); }
+            if (can.Count == 0) return null;
+            bool quick = Quick; float Long(TaggedClip o) { Blend b = Blend.Of(o.Clip); return quick && b.Fit[0] != null ? b.FitEnd : b.End; } can.Sort((a, b) => Long(a).CompareTo(Long(b)));
+            return can[UnityEngine.Random.Range(0, _ownCount == 0 ? Math.Max(1, can.Count / 3) : Math.Max(1, can.Count * 2 / 3))];
+        }
+
+        private float[] HisTone()
+        {
+            float[] t = null; int n = 0;
+            foreach (List<TaggedClip> l in new[] { _coughs, _groans }) foreach (TaggedClip o in l) { if (o.Clip == null) continue; Blend b = Blend.Of(o.Clip); if (!b.Ready) continue; t ??= new float[b.Tone.Length]; for (int k = 0; k < t.Length; k++) t[k] += b.Tone[k]; n++; }
+            if (n < Mathf.Min(4, Mathf.Max(2, (_coughs.Count + _groans.Count) / 2)) && _step < 3 * (_coughs.Count + _groans.Count) || n < 2) return null;
+            for (int k = 0; k < t.Length; k++) t[k] /= n;
+            return t;
+        }
+
+        /// Our sound in his tone when it is ready.
+        private AudioClip Tuned(Sound s) { AudioClip c = Desk.Ours(_who, s, null); _tuned = c != null; return c ?? s.Clip; } private bool _tuned;
+
+        private static float Loud(TaggedClip c, float gone) { if (Blend.Of(c.Clip).Ready) return .36f * Boost * Mathf.Lerp(.95f, .6f, gone); return Mathf.Min(.42f, c.Volume * .85f) * Mathf.Lerp(.95f, .6f, gone); }
+
+        // ---- the rattle comes breath by breath: every one shorter of air than the one before, and longer and longer pauses between them.
+        private struct Breath { internal float At, Long, Loud, Pitch, From, Peak; }
+        private readonly List<Breath> _breaths = new List<Breath>(); private float _rattleLong, _rattleAt; private int _breath = -1;
+
+        private void Breathe()
+        {
+            int n = UnityEngine.Random.value < .25f ? 2 : UnityEngine.Random.value < .6f ? 3 : 4; float at = 0f, loud = 1f, pitch = UnityEngine.Random.Range(1f, 1.05f);
+            for (int i = 0; i < n; i++)
+            {
+                bool final = i == n - 1; float length = final ? UnityEngine.Random.Range(1f, 1.4f) : UnityEngine.Random.Range(.45f, .95f);
+                _breaths.Add(new Breath { At = at, Long = length, Loud = loud * UnityEngine.Random.Range(.8f, 1.1f), Pitch = pitch, From = i == 0 ? .05f : UnityEngine.Random.Range(.05f, .9f), Peak = final ? .15f : UnityEngine.Random.Range(.2f, .5f) });
+                at += length + (final ? 0f : UnityEngine.Random.Range(.2f, .45f) * (1f + i * .8f)); loud *= UnityEngine.Random.Range(.55f, .8f); pitch *= UnityEngine.Random.Range(.92f, .98f);
+            }
+            _rattleLong = at;
+        }
+
+        /// How loud the rattle is at this moment.
+        private float Rattle(float now)
+        {
+            float t = now - _rattleAt;
+            for (int i = _breaths.Count - 1; i >= 0; i--)
+            {
+                Breath b = _breaths[i]; if (t < b.At) continue;
+                if (i != _breath) { _breath = i; if (i > 0) { _throat.Stop(); _throat.time = b.From; _throat.Play(); } }
+                float k = (t - b.At) / b.Long; if (k >= 1f) return 0f;
+                _throat.pitch = _lastPitch * b.Pitch * Mathf.Lerp(1.04f, .93f, k);
+                float shape = k < b.Peak ? Mathf.SmoothStep(0f, 1f, k / b.Peak) : Mathf.Pow(1f - (k - b.Peak) / (1f - b.Peak), 1.4f);
+                // Wet and uneven, never one steady noise.
+                return b.Loud * shape * (1f - .6f * Mathf.Clamp01((.5f + .17f * (Mathf.Sin(t * 37f + _pitch * 50f) + Mathf.Sin(t * 23.3f + b.From * 40f) + Mathf.Sin(t * 58.7f))) * 1.5f - .25f));
+            }
+            return 0f;
+        }
 
         /// Hit again while he can still feel it.
-        internal void Hurt(float power)
+        public void Hurt(float power)
         {
             if (_silent) return;
             _struggle.Jolt();
@@ -5039,7 +5909,7 @@ namespace OpusFX
         }
 
         /// Every frame. False when it is over.
-        internal bool Tick(bool standing)
+        public bool Tick(bool standing)
         {
             if (_go == null || _head == null || Body.Corpse == null || Body.Cut.Contains(Limb.Head)) return false;
             float now = Time.time, dt = Time.deltaTime;
@@ -5065,32 +5935,56 @@ namespace OpusFX
                 _began = now;
                 // Tuned to his own voice, as far as that still sounds like a man.
                 float his = Ear.Of(_who), other = _fight != null ? _fight.Pitch : _last != null ? _last.Pitch : 0f;
-                _pitch = _fight != null && _fight.Beat == null ? 1f : (his > 0f && other > 0f ? Mathf.Clamp(his / other, .78f, 1.1f) : .9f) * UnityEngine.Random.Range(.97f, 1.03f);
-                _lastPitch = _last == null ? _pitch : _last.Beat == null ? .92f : .95f * (his > 0f && _last.Pitch > 0f ? Mathf.Clamp(his / _last.Pitch, .78f, 1.1f) : Mathf.Min(_pitch, .95f));
+                _pitch = _fight != null && _fight.Beat == null ? 1f : (his > 0f && other > 0f ? Mathf.Clamp(his / other, .72f, 1.08f) : .84f) * UnityEngine.Random.Range(.97f, 1.03f);
+                _lastPitch = _last == null ? _pitch : _last.Beat == null ? .92f : .95f * (his > 0f && _last.Pitch > 0f ? Mathf.Clamp(his / _last.Pitch, .72f, 1.08f) : Mathf.Min(_pitch, .95f));
                 if (_last != null) _struggle.Begin(_fight, _kind, _cut, _last, _pitch);
-                if (Plugin.LogHits.Value && _last != null) Plugin.Log.LogInfo("On the ground: " + (_fight != null ? _kind + " for " + (_cut / _pitch).ToString("0.0") + " s" : "last breath") + (_rattle ? ", then a rattle" : ", then his own breath") + ", pitch " + _pitch.ToString("0.00") + (his > 0f ? " for a voice of " + his.ToString("0") + " Hz" : "") + ", movement " + _struggle.State);
-                AudioClip clip = _fight != null ? _fight.Clip : _last != null ? _last.Clip : null;
-                _breathing = _fight == null;
-                if (clip != null) { _throat.clip = clip; _throat.pitch = _fight != null ? _pitch : _lastPitch; _throat.time = _fight != null ? 0f : _lastFrom; _throat.Play(); }
+                if (Plugin.LogHits.Value && _last != null) Plugin.Log.LogInfo("On the ground: " + (_fight != null ? _kind + " for " + (_cut / _pitch).ToString("0.0") + " s" : "last breath") + (_quiet ? ", then nothing" : _rattle ? ", then a rattle" : ", then his own breath") + ", pitch " + _pitch.ToString("0.00") + (his > 0f ? " for a voice of " + his.ToString("0") + " Hz" : "") + ", movement " + _struggle.State);
+                if (_fight != null && _fight == Sound.Get("C5")) { Sound calm = Sound.Get("C3"); if (calm != null) _fight = calm; }
+                AudioClip clip = _fight != null ? Tuned(_fight) : _last != null ? Tuned(_last) : null;
+                if (_hisLevel.Mean > 0f && (_who == null || !Gains.ContainsKey(_who))) _gain = Mathf.Clamp(His / Ours * Share, .05f, .6f);
+                _breathing = _fight == null; _nextOwn = now + (_fight != null && _fight.Beat == null ? _fight.Length + .3f : UnityEngine.Random.Range(.02f, .15f));
+                if (clip != null) { _throat.clip = clip; _throat.pitch = _fight != null ? _pitch : _lastPitch; _throat.time = _fight != null ? 0f : _lastFrom; _throat.Play(); _rattleAt = now; }
             }
-            float age = _began < 0f ? 0f : (now - _began) * _pitch, end = _last == null ? .5f : _cut + _last.Length;
+            if (_struggle.Longer > 0f) { _cut += _struggle.Longer; _struggle.Longer = 0f; _gets = true; if (_throat != null && !_breathing && (_fight == null || _fight.Beat != null || !HasOwn)) _throat.loop = true; } // he crawls: his sound goes on for as long as he does
+            float age = _began < 0f ? 0f : (now - _began) * _pitch, end = _last == null ? .5f : _cut + (_rattle ? _rattleLong * _pitch : _last.Length);
             if (!_breathing && _began >= 0f && age >= _cut)
             {
                 _breathing = true; _loudest = .001f;
-                _throat.Stop(); _throat.clip = _last.Clip; _throat.volume = 0f; _throat.pitch = _lastPitch; _throat.time = _lastFrom; _throat.Play();
+                // What he was making goes on and fades away under the last breath while that one comes up: no hole between them.
+                if (_throat.isPlaying && _throat.volume > .002f) { _glue.clip = _throat.clip; _glue.pitch = _throat.pitch; _glue.loop = true; _glue.volume = _fading = _throat.volume; _glue.time = _throat.time; _glue.Play(); }
+                _throat.Stop(); _throat.loop = false; _throat.clip = Tuned(_last); _throat.volume = 0f; _throat.pitch = _lastPitch; _throat.time = _lastFrom; _throat.Play(); _rattleAt = now;
             }
             float duck = now < _duckUntil ? .15f : 1f;
+            if (_fading > 0f) { _fading = Mathf.Max(0f, _fading * Mathf.Exp(-dt / (Strict && !_quiet ? .15f : .45f)) - dt * .004f); _glue.volume = _silent || volume <= 0f ? 0f : _fading * duck; if (_fading <= 0f) _glue.Stop(); }
             _voice.volume = Mathf.MoveTowards(_voice.volume, _began < 0f && _groaning ? _groanVolume * volume * duck : 0f, dt * (_began < 0f ? 4f : 1.2f));
             // Weaker and weaker: a little under his groans at first, about half of that at the end, and only a whisper for the last breath.
-            float level = (_groanVolume > 0f ? _groanVolume : .34f) * (_breathing ? (_last != null && _last.Beat == null ? 1.1f : .42f) * Mathf.Clamp01((end - age) / 1.2f) : Mathf.Lerp(1f, .6f, age / Mathf.Max(.1f, _cut)) * Mathf.Clamp01((_cut - age) / .45f));
-            _throat.volume = _began < 0f ? 0f : Mathf.MoveTowards(_throat.volume, level * volume * duck, dt * (_breathing ? .8f : 2.5f));
+            float level = (_groanVolume > 0f ? _groanVolume : .34f) * (_breathing ? (_last != null && _last.Beat == null ? 1.1f : .5f) * (_quiet ? 0f : _rattle ? Rattle(now) : Mathf.Clamp01((end - age) / 1.2f)) : Mathf.Lerp(1f, .6f, age / Mathf.Max(.1f, _cut)) * (_last != null && _last.Beat != null ? 1f : Mathf.Clamp01((_cut - age) / .45f)));
+            // One sound at a time, and each flows into the next: while he coughs or groans ours is gone, and it comes up softly in between.
+            bool ours2 = (_breathing ? _last : _fight) is Sound plays && plays.Beat != null; if (ours2) level *= Boost * (_tuned ? _breathing ? .5f : .28f : _gain * .65f) * (HasOwn && !_breathing && (now < _ownUntil - (Strict ? .03f : .35f) || now > _nextOwn - (_gets ? .3f : Strict ? .2f : .15f)) ? 0f : 1f);
+            Voice(now, age, volume, duck);
+            // Heard this voice for the first time: ours may not have been ready when he went down. It takes over as soon as nobody hears the change.
+            if (!_tuned && ours2 && !_breathing && _throat.volume < .01f && Desk.Ours(_who, _fight, null) is AudioClip ready) { _tuned = true; float at = _throat.time; _throat.clip = ready; _throat.time = Mathf.Min(at, ready.length - .05f); _throat.Play(); }
+            // While he crawls the pauses are empty at first, and fill up with the same dull wet sound his voice has by then. Never rougher than what comes after it.
+            if (Strict && ours2 && !_breathing && HasOwn)
+            {
+                level *= (_gets ? Mathf.Clamp01((_worse - .3f) / .4f) : Mathf.Clamp01((_worse - .1f) / .4f));
+                if (!_dull && _tuned && _throat.volume < .01f && Desk.Ours(_who, _fight, HisTone(), true) is AudioClip dull) { _dull = true; float at = _throat.time; _throat.clip = dull; _throat.time = Mathf.Min(at, dull.length - .05f); _throat.Play(); }
+            }
+            // His sound goes round while he crawls. A little higher or lower every time, so nobody hears it start again.
+            if (_throat.loop && _throat.clip != null) { int round = (int)((now - _began) * _pitch / Mathf.Max(.5f, _throat.clip.length)); if (round != _round) { _round = round; _throat.pitch = _pitch * UnityEngine.Random.Range(.96f, 1.03f); } }
+            _throat.volume = _began < 0f ? 0f : !ours2 ? Mathf.MoveTowards(_throat.volume, level * volume * duck, dt * (_breathing ? .8f : 2.5f)) : Mathf.Lerp(_throat.volume, level * volume * duck, 1f - Mathf.Exp(-dt / (_breathing && _rattle ? .025f : level * volume * duck < _throat.volume ? .09f : _breathing ? .6f : Strict ? .18f : .3f)));
             if (now >= _nextListen && volume > 0f)
             {
                 _nextListen = now + .035f;
-                if (_began < 0f) { if (_groaning && _voice.isPlaying) Ear.Listen(_voice, _who); }
+                if (_began < 0f) { if (_groaning && _voice.isPlaying) { float l = Ear.Listen(_voice, _who); if (_voice.volume > .05f) _hisLevel.Add(l / _voice.volume); } }
                 else
                 {
                     Sound now2 = _breathing ? _last : _fight;
+                    if (now2 != null && now2.Beat != null && now >= _nextLevel && _throat.volume > .05f)
+                    {
+                        _nextLevel = now + .1f; _ourLevel.Add(Ear.Listen(_throat, null) / _throat.volume); float ours = _ourLevel.Mean;
+                        if (!_tuned && His > 0f && ours > 0f) { _gain = Mathf.MoveTowards(_gain, Mathf.Clamp(His / ours * Share, .05f, 1.1f), .06f); if (_who != null) Gains[_who] = _gain; }
+                    }
                     if (now2 != null && now2.Beat == null)
                     {
                     float loud = Ear.Listen(_throat, _breathing ? null : _who) / Mathf.Max(.02f, _throat.volume);
@@ -5102,7 +5996,7 @@ namespace OpusFX
             return _began < 0f || age < end;
         }
 
-        internal void Dispose() { _struggle.Stop(); if (_go != null) UnityEngine.Object.Destroy(_go); }
+        public void Dispose() { if (Plugin.LogHits.Value && _ourLevel.Count > 5) Plugin.Log.LogInfo("His voice " + His.ToString("0.000") + ", our sounds " + _ourLevel.Mean.ToString("0.000") + ", played at " + (_gain * 100f).ToString("0") + "%, " + _ownCount + " of his own, mastered " + _tuned + ", out of " + _coughs.Count + " coughs and " + _groans.Count + " groans"); _struggle.Stop(); if (_go != null) UnityEngine.Object.Destroy(_go); }
     }
 
     internal class Severed { internal Limb Limb; internal Transform Bone; internal Vector3 Dir; internal float Speed, Until; }
@@ -5119,12 +6013,13 @@ namespace OpusFX
             { "Caliber366TKM", .35f }, { "Caliber762x35", .25f }, { "Caliber762x39", .25f }, { "Caliber9x39", .22f }, { "Caliber127x33", .25f },
             { "Caliber556x45NATO", .18f }, { "Caliber545x39", .15f }, { "Caliber9x33R", .12f }, { "Caliber1143x23ACP", .06f }
         };
-        private const float OtherCaliber = .03f;
+        private const float OtherCaliber = .03f, Thin = 2f; // a wrist goes twice as easily as an elbow
 
         private static readonly Dictionary<Limb, string> CutBone = new Dictionary<Limb, string>
         {
             { Limb.Head, "Base HumanHead" }, { Limb.LeftArm, "Base HumanLForearm1" }, { Limb.RightArm, "Base HumanRForearm1" },
-            { Limb.LeftLeg, "Base HumanLThigh1" }, { Limb.RightLeg, "Base HumanRThigh1" }, { Limb.LeftShin, "Base HumanLCalf" }, { Limb.RightShin, "Base HumanRCalf" }
+            { Limb.LeftLeg, "Base HumanLThigh1" }, { Limb.RightLeg, "Base HumanRThigh1" }, { Limb.LeftShin, "Base HumanLCalf" }, { Limb.RightShin, "Base HumanRCalf" },
+            { Limb.LeftHand, "Base HumanLPalm" }, { Limb.RightHand, "Base HumanRPalm" }
         };
 
         private readonly List<Death> _deaths = new List<Death>();
@@ -5160,21 +6055,44 @@ namespace OpusFX
             return yes;
         }
 
+        /// Does somebody else lie there?
+        /// Does he lie on top of somebody else? Then there is no floor under his legs to crawl on.
+        internal bool OnSomebody(Body me)
+        {
+            int on = 0;
+            foreach (string mine in Lies) if (me.Bones.TryGetValue(mine, out Transform a) && a != null)
+            {
+                Vector3 p = a.position; bool there = false;
+                foreach (Body b in _bodies.Values)
+                {
+                    if (b == me || b.Corpse == null || there) continue;
+                    foreach (string n in Lies) if (b.Bones.TryGetValue(n, out Transform t) && t != null) { Vector3 d = p - (Vector3)t.position; if (d.y > .07f && d.y < .6f && d.x * d.x + d.z * d.z < .07f) { there = true; break; } }
+                }
+                if (there) on++;
+            }
+            return on >= 2;
+        }
+        private static readonly string[] Lies = { "Base HumanPelvis", "Base HumanSpine2", "Base HumanSpine3", "Base HumanLThigh1", "Base HumanRThigh1", "Base HumanLCalf", "Base HumanRCalf", "Base HumanLFoot", "Base HumanRFoot" };
+        internal bool Somebody(Body me, Vector3 at)
+        {
+            foreach (Body b in _bodies.Values) if (b != me && b.Corpse != null) foreach (string n in Art.Trunk) if (b.Bones.TryGetValue(n, out Transform t) && t != null && (t.position - at).sqrMagnitude < .09f) return true;
+            return false;
+        }
         internal int Count { get { return _bodies.Count; } }
         internal bool Ours(Corpse c) { return c != null && _bodies.TryGetValue(c.GetInstanceID(), out Body b) && b.Own; }
-        internal bool Held(Corpse c, bool asleep) { return c != null && _bodies.TryGetValue(c.GetInstanceID(), out Body b) && (b.Standing || b.Up || Fights(b) || Adrift(b) || Sinks(b, asleep) || (Time.time < b.HeldUntil && !asleep)); }
+        internal bool Held(Corpse c, bool asleep) { return c != null && _bodies.TryGetValue(c.GetInstanceID(), out Body b) && (b.Standing || b.Up || (b.Share != null && b.Share.Pulled) || Fights(b) || Adrift(b) || Sinks(b, asleep) || (Time.time < b.HeldUntil && !asleep)); }
 
         /// Dead weight that is still on its way down: up on his knees, or not calm for long enough yet.
         private static bool Sinks(Body b, bool asleep)
         {
-            if (!b.Own || Time.time - b.Limp > 8f || (!b.Tall && Time.time - b.CalmSince > .7f)) return false;
+            if (!b.Own || Time.time - b.Limp > 12f || (!b.Tall && Time.time - b.CalmSince > .7f)) return false;
             if (asleep) Rouse(b); return true;
         }
 
         /// Every fixed step, for the first seconds after the last strength is gone.
         private void Sink(Body b)
         {
-            float now = Time.time, age = now - b.Limp; if (!b.Own || b.Up || b.Standing || b.Corpse == null || age > 8f) return;
+            float now = Time.time, age = now - b.Limp; if (!b.Own || b.Up || b.Standing || b.Corpse == null || age > 12f) return;
             if (b.Heavy == null)
             {
                 b.Heavy = new Rigidbody[3]; int i = 0;
@@ -5184,21 +6102,32 @@ namespace OpusFX
             if (now >= b.NextSink)
             {
                 b.NextSink = now + .1f; Vector3 c = chest.worldCenterOfMass; bool was = b.Tall;
-                b.Tall = age < 5f && b.HalvedAt < 0f && Physics.Raycast(c, Vector3.down, out RaycastHit floor, 3f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK) && floor.distance > .42f;
+                b.Tall = age < 9f && b.HalvedAt < 0f && Physics.Raycast(c, Vector3.down, out RaycastHit floor, 3f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK) && floor.distance > .42f;
+                if (b.Tall && !was) b.TallSince = now;
                 if (b.Tall || now - b.CalmSince < .7f) Revive(b, b.Tall ? "on his knees" : "before he lies still");
-                if (was && !b.Tall && Plugin.LogHits.Value) Plugin.Log.LogInfo(age < 5f ? "Went down " + age.ToString("0.0") + " s after the last strength was gone" : "Stays up, something holds him");
+                if (was && !b.Tall && Plugin.LogHits.Value) Plugin.Log.LogInfo(age < 9f ? "Went down " + age.ToString("0.0") + " s after the last strength was gone" : "Stays up, something holds him");
             }
             float fast = 0f; foreach (Rigidbody x in b.Heavy) if (x != null && !x.isKinematic) fast = Mathf.Max(fast, ((Vector3)x.velocity).sqrMagnitude); if (fast > .02f) b.CalmSince = now;
             if (!b.Tall || age < .25f || hips.isKinematic || chest.isKinematic) return;
             // He tips over to the side he already leans to, slowly at first.
             Vector3 lean = chest.worldCenterOfMass - hips.worldCenterOfMass; lean.y = 0f; Vector3 v = chest.velocity; v.y = 0f;
             if (b.Tip == Vector3.zero) { b.Tip = lean * 4f + v; if (b.Tip.sqrMagnitude < .02f) { b.Tip = UnityEngine.Random.insideUnitSphere; b.Tip.y = 0f; } b.Tip = b.Tip.sqrMagnitude > .0001f ? b.Tip.normalized : Vector3.forward; }
-            if (lean.sqrMagnitude > .01f) b.Tip = Vector3.Lerp(b.Tip, lean.normalized, .05f).normalized;
+            if (now >= b.NextWall)
+            {
+                // Not into the wall he leans on, that would only hold him up. Along it and away from it.
+                b.NextWall = now + .1f; if (Physics.Raycast(chest.worldCenterOfMass, b.Tip, out RaycastHit wall, .6f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK) && Mathf.Abs(wall.normal.y) < .6f) { Vector3 away = wall.normal; away.y = 0f; away = away.normalized; b.Tip = (Vector3.ProjectOnPlane(b.Tip, away) * .6f + away).normalized; b.NextWall = now + 1.5f; b.AtWall = now + 1.5f; }
+            }
+            if (now - b.TallSince > 1.3f && now >= b.NextSwing)
+            {
+                // He props himself up, on a straight arm mostly. Pushing him that way only makes it hold better: over the side, then, and over the other one if that does not do it.
+                b.Swings++; b.NextSwing = b.AtWall = b.NextWall = now + 1f; Vector3 way = lean.sqrMagnitude > .0025f ? lean.normalized : b.Tip; b.Tip = Quaternion.AngleAxis(b.Swings % 2 == 0 ? 100f : -100f, Vector3.up) * way;
+            }
+            if (lean.sqrMagnitude > .01f && now > b.AtWall) b.Tip = Vector3.Lerp(b.Tip, lean.normalized, .05f).normalized;
             if (Vector3.Dot(v, b.Tip) > 1.3f) return;
-            Vector3 push = b.Tip * Mathf.Lerp(6f, 20f, (age - .25f) / 1.5f); chest.AddForce(push, ForceMode.Acceleration); if (head != null && !head.isKinematic) head.AddForce(push, ForceMode.Acceleration); hips.AddForce(push * -.25f, ForceMode.Acceleration);
+            Vector3 push = b.Tip * (Mathf.Lerp(6f, 20f, (age - .25f) / 1.5f) + 12f * Mathf.Clamp01((age - 2.5f) / 2f)); chest.Push(push, ForceMode.Acceleration); if (head != null && !head.isKinematic) head.Push(push, ForceMode.Acceleration); hips.Push(push * -.25f, ForceMode.Acceleration);
         }
 
-        private bool Fights(Body b) { foreach (Dying v in _dying) if (v.Body == b && v.Fighting) return true; return false; }
+        private bool Fights(Body b) { foreach (IDying v in _dying) if (v.Body == b && v.Fighting) return true; return false; }
 
         /// Nothing under him: he can not be lying still, whatever the game thinks.
         private static bool Adrift(Body b)
@@ -5218,15 +6147,45 @@ namespace OpusFX
             for (int i = 0; i < r._rigidbodySleepHierarchy.Count; i++) { EFT.AssetsManager.PlayerRigidbodySleepHierarchy h = r._rigidbodySleepHierarchy[i]; if (h != null && h.MustBeSleeping && h.RigidbodySpawner != null && h.RigidbodySpawner.Rigidbody != null) h.WakeUp(); }
         }
 
+        /// The game takes one part away per frame and goes on with its round when nothing is left. Set up again before that round is over, he would lose his new parts as well, and with them every way to move.
+        private static bool Bare(Body b, CorpseRagdoll r)
+        {
+            if (b.BareAt == 0) b.BareAt = Time.frameCount; return Time.frameCount - b.BareAt > r._rigidbodySpawners.Length + 3;
+        }
+        private static void Again(Body b, CorpseRagdoll r) { b.BareAt = 0; r._velocity = Vector3.zero; r.Start(); Loosen(b); Plugin.Safe("Waking up gently", () => Gently(b, r)); }
+        /// His arms and legs may lie half inside each other by now. Set up again they would push each other away, and he jumps.
+        private static void Gently(Body b, CorpseRagdoll r)
+        {
+            b.Quiet = Time.time + 1f; var all = new List<Collider>();
+            foreach (RigidbodySpawner s in r._rigidbodySpawners) { if (s == null) continue; if (s.Rigidbody != null) s.Rigidbody.maxDepenetrationVelocity = .8f; foreach (Collider c in s.GetComponents<Collider>()) if (c != null) all.Add(c); }
+            for (int i = 0; i < all.Count; i++) for (int k = 0; k < i; k++) Physics.IgnoreCollision(all[i], all[k], true);
+        }
+        /// A shot moves a dead body, but nobody flies off because of it. Explosions are something else.
+        private static void Hush(Body b)
+        {
+            if (Time.time > b.Quiet || Time.time - b.Blown < 3f || b.Corpse == null || b.Corpse.Ragdoll == null || b.Corpse.Ragdoll._rigidbodySpawners == null) return;
+            foreach (RigidbodySpawner s in b.Corpse.Ragdoll._rigidbodySpawners)
+            {
+                Rigidbody x = s != null ? s.Rigidbody : null; if (x == null || x.isKinematic) continue; Vector3 v = x.velocity; float y = Mathf.Min(v.y, .8f); v.y = 0f; v = Vector3.ClampMagnitude(v, 2.2f); v.y = y; x.velocity = v; x.angularVelocity = Vector3.ClampMagnitude(x.angularVelocity, 8f);
+            }
+        }
+        /// Notes early that he is put away, so the next hit does not have to wait.
+        private static void Note(Body b)
+        {
+            CorpseRagdoll r = b.Corpse != null ? b.Corpse.Ragdoll : null; if (r == null || r._rigidbodySpawners == null) return;
+            bool bare = r._isPhysicsDone; if (bare) foreach (RigidbodySpawner s in r._rigidbodySpawners) if (s != null && s.Rigidbody != null) { bare = false; break; }
+            if (!bare) b.BareAt = 0; else if (b.BareAt == 0) b.BareAt = Time.frameCount;
+        }
+
         /// The game put him to rest although he is not done. Everything moves again. False when there is nothing left to move.
         internal static bool Revive(Body b, string when)
         {
-            CorpseRagdoll r = b.Corpse != null ? b.Corpse.Ragdoll : null; if (r == null || r._rigidbodySpawners == null || b.Saves >= 40 || (b.Finished && Time.time - b.ShotAt > 5f)) return false;
+            CorpseRagdoll r = b.Corpse != null ? b.Corpse.Ragdoll : null; if (r == null || r._rigidbodySpawners == null || b.Saves >= 40 || (b.Finished && Time.time - b.ShotAt > 5f && !b.Tall && !b.Up && !(b.Share != null && b.Share.Pulled))) return false;
             int have = 0, still = 0; foreach (RigidbodySpawner s in r._rigidbodySpawners) { Rigidbody rb = s != null ? s.Rigidbody : null; if (rb == null) continue; have++; if (rb.isKinematic) still++; }
             if (still == 0 && have > 0) { Rouse(b); if (r._isPhysicsDone && b.AwakeUntil < Time.time + 5f) { if (b.AwakeUntil <= 0f) b.AwakeSince = Time.time; b.AwakeUntil = Time.time + 10f; } return true; }
-            if (have > 0 && have < r._rigidbodySpawners.Length) return false; // being put away right now
+            if (have > 0 && have < r._rigidbodySpawners.Length || have == 0 && !Bare(b, r)) return false; // being put away right now
             b.Saves++; if (Plugin.LogHits.Value && b.Saves < 6) Plugin.Log.LogInfo("Frozen " + when + " (" + (have == 0 ? "put away" : still + " of " + have + " parts") + ", done " + r._isPhysicsDone + ", asked " + Hooks.StillAsked + "x, last: " + Hooks.StillSaid + "), moves on");
-            if (have == 0) { r._velocity = Vector3.zero; r.Start(); Loosen(b); return false; }
+            if (have == 0) { Again(b, r); return false; }
             Net.Free(b); foreach (RigidbodySpawner s in r._rigidbodySpawners) { Rigidbody rb = s.Rigidbody; if (!rb.isKinematic) continue; rb.isKinematic = false; rb.collisionDetectionMode = r._collisionDetectionMode; PhysicsExtensions.UpdateController.SupportRigidbody(rb); rb.WakeUp(); }
             b.AwakeSince = Time.time; b.AwakeUntil = Time.time + 10f; return true;
         }
@@ -5263,7 +6222,12 @@ namespace OpusFX
                 if (c == null && d.Player != null) c = d.Player.Corpse;
                 if (c == null && d.Player != null && Time.time < d.Until) continue;
                 _deaths.RemoveAt(i);
-                if (c != null) Plugin.Safe("Kill effects", () => Killed(Register(c, d.Skin), d));
+                if (c != null) Plugin.Safe("Kill effects", () =>
+                {
+                    int id = Net.IdOf(d.Player); Body b = Register(c, d.Skin); Player by = id != 0 ? d.Player.LastAggressor.As<Player>() : null;
+                    string who = d.Player != null ? d.Player.ProfileId : null; if (!string.IsNullOrEmpty(who)) { uint h = 2166136261; foreach (char x in who) h = (h ^ x) * 16777619; h ^= h >> 15; b.Luck = (int)(h & 0x7fffffff); } // his own number: another one every raid, the same one on every PC
+                    Shared.Born(b, id, by != null && by.IsYourPlayer, Metres(d)); try { Shared.Dice(id, b.Luck, () => Killed(b, d)); } finally { Shared.Known(b); }
+                });
             }
             for (int i = _blasts.Count - 1; i >= 0; i--)
             {
@@ -5272,6 +6236,7 @@ namespace OpusFX
                 _blasts.RemoveAt(i);
                 Plugin.Safe("Blast on bodies", () => BlastBodies(b));
             }
+            for (int i = _soon.Count - 1; i >= 0; i--) if (Time.time >= _soon[i].At) { Action a = _soon[i].Do; _soon.RemoveAt(i); Plugin.Safe("Blown open", a); }
             while (_heavy.Count > 0 && !Full()) Plugin.Safe("Blast on a body", _heavy.Dequeue());
             for (int i = _pushes.Count - 1; i >= 0; i--)
             {
@@ -5314,7 +6279,8 @@ namespace OpusFX
 
             Transform hit = Bone(b, BoneOf(d.Part));
             if (d.Guess) d.Point = hit.position - d.Dir * .1f + UnityEngine.Random.insideUnitSphere * .04f;
-            KillGore(b, d, blast, shot, limb);
+            // What comes off is decided in one place. When that is not here, we hear of it in a moment.
+            if (Shared.May(b)) KillGore(b, d, blast, shot, limb); else b.Share.Later = () => Plugin.Safe("Kill effects", () => KillGore(b, d, blast, shot, limb));
             if (d.Marks != null) Plugin.Safe("Bullet holes", () => { foreach (Hole h in d.Marks) if (Time.time - h.Time < 25f) AddHole(b, h); });
             if (shot && d.Guess && (d.Marks == null || d.Marks.Count == 0) && d.Part != EBodyPart.Head) Plugin.Safe("Bullet holes", () => AddHole(b, Posed(b, MakeHole(n => b.Bones.TryGetValue(n, out Transform t) ? t : null, d.Point, d.Dir, Round.Of(d.Ammo).Felt), d.Point, d.Dir)));
             // The pool does not need to know where the bullet went in, or that you are close: you may walk up to him later.
@@ -5324,7 +6290,7 @@ namespace OpusFX
             {
                 Blood.Burst(d.Point + d.Dir.normalized * .12f, d.Dir, Round.Of(d.Ammo).Felt, d.Part == EBodyPart.Head);
             });
-            if (Plugin.Falling.Value) Plugin.Safe("Fall", () => StartFall(b, d, blast, shot));
+            if (Plugin.Falling.Value) Shared.Roll(b.Share != null ? b.Share.Id * 7919 + 18 : 0, () => Plugin.Safe("Fall", () => StartFall(b, d, blast, shot)));
         }
 
         private void KillGore(Body b, Death d, bool blast, bool shot, Limb? limb)
@@ -5349,10 +6315,9 @@ namespace OpusFX
                     foreach (Wound w in d.Wounds)
                     {
                         // A single hit below the knee is enough to split there.
-                        bool lowHit = d.Wounds.Any(o => o.Part == w.Part && o.Low);
-                        Limb? l = ToLimb(w.Part);
+                        Limb? l = ToLimb(w.Part); bool arm = l == Limb.LeftArm || l == Limb.RightArm, lowHit = arm ? w.Low : d.Wounds.Any(o => o.Part == w.Part && o.Low);
                         if (l == null || b.Cut.Contains(l.Value) || Time.time - w.Time > WoundTime + .5f) continue;
-                        if (Hit(b, l.Value, w.Caliber, w.Ammo, w.At, 1f, "before death")) TakeOff(b, l.Value, w.Dir, 4f, lowHit, Round.Of(w.Ammo).Felt);
+                        if (Hit(b, l.Value, w.Caliber, w.Ammo, w.At, arm && lowHit ? Thin : 1f, lowHit && arm ? "at the wrist before death" : "before death")) TakeOff(b, l.Value, w.Dir, 4f, lowHit, Round.Of(w.Ammo).Felt);
                     }
                 // A really heavy round near the shoulder takes the arm along.
                 Round round = Round.Of(d.Ammo);
@@ -5360,7 +6325,7 @@ namespace OpusFX
                     foreach (Limb arm in new[] { Limb.LeftArm, Limb.RightArm })
                     {
                         if (b.Cut.Contains(arm) || !b.Bones.TryGetValue(arm == Limb.LeftArm ? "Base HumanLUpperarm" : "Base HumanRUpperarm", out Transform shoulder) || shoulder == null) continue;
-                        if (Vector3.Distance(shoulder.position, d.Point) < .24f && Roll(Mathf.Min(.6f, .13f * round.Felt * round.Soft) * Plugin.LimbMult.Value * Plugin.BulletMult.Value)) Sever(b, arm, d.Dir, 5f);
+                        if (Vector3.Distance(shoulder.position, d.Point) < .24f && Roll(Mathf.Min(.6f, .13f * round.Felt * round.Soft) * Plugin.LimbMult.Value * Plugin.BulletMult.Value)) Off(b, arm, d.Dir, 5f);
                     }
             }
         }
@@ -5368,13 +6333,14 @@ namespace OpusFX
         internal void Shot(Shot s, Collider hit, Corpse c)
         {
             if (!_bodies.TryGetValue(c.GetInstanceID(), out Body b)) { PlayerBody skin = c.PlayerBody; if (skin == null || skin.SkeletonRootJoint == null) { if (Plugin.LogHits.Value) Plugin.Log.LogInfo("A body without a skeleton: " + c.name); return; } b = Register(c, skin); if (Plugin.LogHits.Value) Plugin.Log.LogInfo("A body that was not known yet"); }
-            b.Shots++; b.ShotAt = Time.time; b.Asked = false;
+            b.Shots++; b.ShotAt = Time.time; b.Asked = false; if (b.Crawls && !b.Up) b.Quiet = Mathf.Max(b.Quiet, Time.time + .7f);
+            bool mine = s.Player != null && s.Player.iPlayer != null && s.Player.iPlayer.IsYourPlayer; if (b.Share != null) Shared.Hit(b, mine, s.Player != null);
             Round round = Round.Of(s.Ammo != null ? (string)s.Ammo.TemplateId : null);
             foreach (Fall f in _falls) if (f.Body == b) f.Hit(s.Direction.normalized, s.HitPoint, round.FeltHit);
             var where = s.HittedBallisticCollider.As<BodyPartCollider>();
-            foreach (Dying v in _dying) if (v.Body == b) { if (where != null && where.BodyPartType == EBodyPart.Head) v.Silence(); else v.Hurt(round.FeltHit); }
+            foreach (IDying v in _dying) if (v.Body == b) { if (where != null && where.BodyPartType == EBodyPart.Head) v.Silence(); else v.Hurt(round.FeltHit); }
             if (Plugin.Reactions.Value && !HollywoodPushes())
-                _pushes.Add(new Push { Body = b, Point = s.HitPoint, Force = s.Direction.normalized * 40f, Bone = Spawner(hit), Until = Time.time + 1f });
+                _pushes.Add(new Push { Body = b, Point = s.HitPoint, Force = s.Direction.normalized * (b.Up || b.Standing || b.Tall ? 40f : 9f * Mathf.Clamp(round.Felt, .6f, 2.5f)), Bone = Spawner(hit), Until = Time.time + 1f });
 
             if (where == null || where.BodyPartType != EBodyPart.Head) Plugin.Safe("Bullet holes", () => AddHole(b, Posed(b, MakeHole(n => b.Bones.TryGetValue(n, out Transform t) ? t : null, s.HitPoint, s.Direction, round.Felt), s.HitPoint, s.Direction)));
             if (Art.Ready && !TooFar(s.HitPoint)) Plugin.Safe("Blood behind the hit", () => Blood.Burst(s.HitPoint + s.Direction.normalized * .12f, s.Direction, round.Felt * .85f, where != null && where.BodyPartType == EBodyPart.Head));
@@ -5382,8 +6348,9 @@ namespace OpusFX
             var part = s.HittedBallisticCollider.As<BodyPartCollider>();
             var ammo = s.Ammo.As<Ammo>();
             Limb? limb = (part != null ? ToLimb(part.BodyPartType) : null) ?? LimbOf(hit.transform, b.Root);
-            if (limb == null || ammo == null || b.Cut.Contains(limb.Value)) return;
-            if (Hit(b, limb.Value, ammo.Caliber, ammo.TemplateId, s.HitPoint, .7f, "on the body")) TakeOff(b, limb.Value, s.Direction, 4f, Hooks.Below(hit, part, null, s.HitPoint), round.Felt, true);
+            if (limb == null || ammo == null || b.Cut.Contains(limb.Value) || !Shared.May(b) || (Shared.On && b.Share == null && !mine)) return;
+            bool arm = limb == Limb.LeftArm || limb == Limb.RightArm, low = arm ? b.Bones.TryGetValue(CutBone[limb == Limb.LeftArm ? Limb.LeftHand : Limb.RightHand], out Transform palm) && Hooks.Wrist(palm, s.HitPoint) : Hooks.Below(hit, part, null, s.HitPoint);
+            if (Hit(b, limb.Value, ammo.Caliber, ammo.TemplateId, s.HitPoint, arm && low ? .7f * Thin : .7f, arm && low ? "at the wrist of the body" : "on the body")) TakeOff(b, limb.Value, s.Direction, 4f, low, round.Felt, true);
         }
 
         private readonly Queue<Action> _heavy = new Queue<Action>();
@@ -5396,7 +6363,7 @@ namespace OpusFX
                 float dist = Vector3.Distance(center, x.Pos);
                 if (dist > x.Radius || Physics.Linecast(x.Pos + Vector3.up * .2f, center + Vector3.up * .15f, LayersMaskController.HighPolyWithTerrainMask)) continue;
                 _falls.RemoveAll(f => f.Body == b); b.Up = false; if (b.Standing) { b.Standing = false; b.HeldUntil = Time.time + 8f; }
-                foreach (Dying v in _dying) if (v.Body == b) v.Silence();
+                foreach (IDying v in _dying) if (v.Body == b) v.Silence();
                 if (Plugin.Reactions.Value) _pushes.Add(new Push { Body = b, Blast = x, Until = Time.time + 1f });
                 if (Plugin.Dismember.Value && Plugin.DismemberDead.Value && Art.Ready && dist < 5f) { Body it = b; float far = dist; if (_heavy.Count < 60) _heavy.Enqueue(() => { if (it.Corpse == null || it.Root == null || it.BlownFrom == x.Pos) return; if (far < 2.5f && it.Cut.Count == 0) BlowApart(it, x.Pos, .6f, false); Plugin.Safe("Blown open", () => BlowOpen(it, x.Pos, .9f)); }); }
             }
@@ -5410,7 +6377,7 @@ namespace OpusFX
                 float chance = l == Limb.Head ? (mine ? 0f : .12f) : leg ? (mine ? .75f : .35f) : .3f;
                 Transform t = Bone(b, CutBone[l]); chance *= Mathf.Lerp(2.3f, .8f, Mathf.Clamp01((Vector3.Distance(t.position, from) - .4f) / 2.2f)); // right next to it, hardly anything stays on
                 if (!Roll(chance * scale * Plugin.BlastMult.Value)) continue;
-                TakeOff(b, l, (t.position - from).normalized + Vector3.up * .5f, 6f, false, mine ? 3f : 1.7f);
+                TakeOff(b, l, (t.position - from).normalized + Vector3.up * .5f, 6f, !leg && l != Limb.Head && Roll(.4f), mine ? 3f : 1.7f);
             }
         }
 
@@ -5441,8 +6408,8 @@ namespace OpusFX
             {
                 string n = t.name;
                 if (n.StartsWith("Base HumanHead")) return Limb.Head;
-                if (n.StartsWith("Base HumanLForearm") || n.StartsWith("Base HumanLUpperarm")) return Limb.LeftArm;
-                if (n.StartsWith("Base HumanRForearm") || n.StartsWith("Base HumanRUpperarm")) return Limb.RightArm;
+                if (n.StartsWith("Base HumanLPalm") || n.StartsWith("Base HumanLForearm") || n.StartsWith("Base HumanLUpperarm")) return Limb.LeftArm;
+                if (n.StartsWith("Base HumanRPalm") || n.StartsWith("Base HumanRForearm") || n.StartsWith("Base HumanRUpperarm")) return Limb.RightArm;
                 if (n.StartsWith("Base HumanLThigh")) return Limb.LeftLeg;
                 if (n.StartsWith("Base HumanRThigh")) return Limb.RightLeg;
             }
@@ -5488,13 +6455,13 @@ namespace OpusFX
         // ---------------------------------------------------------------- falling
 
         private readonly List<Fall> _falls = new List<Fall>();
-        private readonly List<Dying> _dying = new List<Dying>();
+        private readonly List<IDying> _dying = new List<IDying>();
 
         private void TickVoices()
         {
             for (int i = _dying.Count - 1; i >= 0; i--)
             {
-                Dying v = _dying[i];
+                IDying v = _dying[i];
                 bool on = false;
                 Plugin.Safe("Dying sounds", () => on = v.Tick(_falls.Any(f => f.Body == v.Body)));
                 if (!on) { v.Dispose(); _dying.RemoveAt(i); }
@@ -5521,7 +6488,7 @@ namespace OpusFX
             if (style != Fall.Style.Drop && d.Part != EBodyPart.Head && !b.Cut.Contains(Limb.Head))
             {
                 Plugin.Safe("Reading the body", () => struggle = new Struggle(b, d));
-                if (struggle != null && _dying.Count < 6) Plugin.Safe("Dying sounds", () => _dying.Add(new Dying(b, d, struggle)));
+                if (struggle != null && _dying.Count < 6) Plugin.Safe("Dying sounds", () => _dying.Add(Plugin.OldSounds.Value ? new OldDying(b, d, struggle) : new Dying(b, d, struggle)));
             }
 
             var f = new Fall(b, style, bad, d, struggle, murphy);
@@ -5533,14 +6500,15 @@ namespace OpusFX
         internal void FixedTick()
         {
             Plugin.Safe("Strands of blood", () => Strand.Fixed(Time.fixedDeltaTime));
-            float limp = Time.time - 8f; foreach (Body b in _bodies.Values) if (b.Own && b.Limp > limp) Plugin.Safe("Going down", () => Sink(b));
+            float limp = Time.time - 12f; foreach (Body b in _bodies.Values) if (b.Own && b.Limp > limp) { Muscle.Off = b.Share != null && b.Share.Theirs; Plugin.Safe("Going down", () => Sink(b)); Muscle.Off = false; }
             foreach (Body b in _bodies.Values) if (b.Guts.Count > 0) Plugin.Safe("Guts", () => { foreach (Gut g in b.Guts) g.Step(); });
         }
 
         /// Everything that pushes a body around, once for every step of the game's physics.
         internal void Forces(float dt)
         {
-            foreach (Dying v in _dying) Plugin.Safe("Struggle", () => v.Fixed(dt));
+            Plugin.Safe("Sinking down", Struggle.Sink); foreach (Body b in _bodies.Values) if (b.Quiet > 0f && Time.time < b.Quiet) Plugin.Safe("Quiet", () => Hush(b));
+            foreach (IDying v in _dying) { Muscle.Off = v.Body.Share != null && v.Body.Share.Theirs; Plugin.Safe("Struggle", () => v.Fixed(dt)); Muscle.Off = false; }
             Balance(dt);
         }
 
@@ -5550,7 +6518,7 @@ namespace OpusFX
             {
                 bool on = false;
                 Fall f = _falls[i];
-                Plugin.Safe("Balance", () => on = f.Step(dt));
+                Muscle.Off = f.Body.Share != null && f.Body.Share.Theirs; Plugin.Safe("Balance", () => on = f.Step(dt)); Muscle.Off = false;
                 if (on) continue;
                 f.Done(); f.Body.Up = false; f.Body.Limp = f.Body.CalmSince = Time.time; f.Body.Tip = Vector3.zero; Rouse(f.Body); if (!f.Murphy) f.Body.HeldUntil = Mathf.Max(f.Body.HeldUntil, Time.time + 6f);
                 if (f.Murphy) { f.Body.Standing = false; f.Body.HeldUntil = Time.time + 8f; }
@@ -5564,7 +6532,7 @@ namespace OpusFX
         /// Decides how much goes. Legs nearly always split at the knee, heads mostly lose only a part.
         private void TakeOff(Body b, Limb limb, Vector3 dir, float speed, bool low, float power, bool dead = false)
         {
-            if (b.Corpse == null || b.Cut.Contains(limb)) return;
+            if (b.Corpse == null || b.Cut.Contains(limb) || !Shared.May(b)) return;
             if (limb == Limb.LeftLeg || limb == Limb.RightLeg)
             {
                 if (Plugin.Murphy.Value && (b.Standing || (!dead && speed < 5f))) return; // he needs those
@@ -5574,7 +6542,16 @@ namespace OpusFX
                 b.LegAt[limb] = Time.time;
                 bool whole = !low && Roll(Plugin.WholeLeg.Value / 100f * (power > 2.2f ? 2f : 1f));
                 if (Plugin.LogHits.Value) Plugin.Log.LogInfo(limb + ": " + (low ? "hit below the knee" : "hit above the knee") + ", takes " + (whole ? "the whole leg" : b.Cut.Contains(shin) ? "nothing more" : "it off at the knee"));
-                if (!whole) { if (!b.Cut.Contains(shin)) Sever(b, shin, dir, speed); return; }
+                if (!whole) { if (!b.Cut.Contains(shin)) Off(b, shin, dir, speed); return; }
+            }
+            if (limb == Limb.LeftArm || limb == Limb.RightArm)
+            {
+                Limb hand = limb == Limb.LeftArm ? Limb.LeftHand : Limb.RightHand;
+                // One decision for a burst here too: first the hand, and not the rest of the arm with the next pellet.
+                if (b.LegAt.TryGetValue(limb, out float last) && Time.time - last < .7f) return;
+                b.LegAt[limb] = Time.time; bool wrist = low && !b.Cut.Contains(hand) && !(power > 2.2f && Roll(.5f));
+                if (Plugin.LogHits.Value) Plugin.Log.LogInfo(limb + ": " + (low ? "hit at the wrist" : "hit above the wrist") + ", takes it off at the " + (wrist ? "wrist" : "elbow"));
+                if (wrist) { Off(b, hand, dir, speed); return; }
             }
             if (limb == Limb.Head)
             {
@@ -5586,12 +6563,29 @@ namespace OpusFX
                 if (part)
                 {
                     bool done = false;
-                    Plugin.Safe("Half head", () => done = OpenHead(b, dir, power));
+                    Shared.Same(b, seed => Plugin.Safe("Half head", () => done = OpenHead(b, dir, power)), seed => { if (done) Shared.Tell(b, Shared.HalfHead, dir, power, seed); });
                     if (done) { b.HeadStage++; return; }
                 }
                 b.HeadStage = 3;
             }
-            Sever(b, limb, dir, speed);
+            Off(b, limb, dir, speed);
+        }
+
+        /// It comes off here, and for everybody else.
+        private void Off(Body b, Limb limb, Vector3 dir, float speed)
+        {
+            bool had = b.Cut.Contains(limb); Shared.Same(b, seed => Sever(b, limb, dir, speed), seed => { if (!had && b.Cut.Contains(limb)) Shared.Tell(b, (int)limb, dir, speed, seed); });
+        }
+
+        /// Somebody else decided it.
+        internal void Told(Body b, int what, Vector3 dir, float power, int seed)
+        {
+            if (b.Corpse == null || b.Root == null || !Plugin.Dismember.Value || !Art.Ready) return;
+            if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Body " + b.Share.Id + ", told by another player: " + (what == Shared.HalfHead ? "half head" : what == Shared.InTwo ? "torn in half" : ((Limb)what).ToString()) + " off");
+            if (what == Shared.InTwo) { if (b.Half == null && Plugin.Halves.Value) { b.Half = new Half { From = dir, Power = power, Until = Time.time + 12f }; ReadAll(b); Show(b); } return; }
+            if (what == Shared.HalfHead || what == (int)Limb.Head) { b.HeadAt = Time.time; foreach (IDying v in _dying) if (v.Body == b) v.Silence(); }
+            if (what == Shared.HalfHead) { if (b.Cut.Contains(Limb.Head)) return; bool done = false; Shared.Roll(seed, () => Plugin.Safe("Half head", () => done = OpenHead(b, dir, power))); if (done) { b.HeadStage++; return; } what = (int)Limb.Head; power = 4f; }
+            if (what < 0 || what > (int)Limb.RightHand) return; if (what == (int)Limb.Head) b.HeadStage = 3; Shared.Roll(seed, () => Sever(b, (Limb)what, dir, power));
         }
 
         private const float HeavyRound = 2f; // .338, .50, 23 mm
@@ -5771,6 +6765,7 @@ namespace OpusFX
         // ---------------------------------------------------------------- explosions
 
         /// The closer, the worse: torn in half, or chest and belly blown open, and splinters everywhere.
+        private readonly List<(float At, Action Do)> _soon = new List<(float, Action)>();
         private float _crowdAt = -9f; private int _crowd;
         private void BlowOpen(Body b, Vector3 from, float scale)
         {
@@ -5782,7 +6777,7 @@ namespace OpusFX
             b.Blown = Time.time; _crowd++; float d = Closest(b, from), near = 1f - Mathf.Clamp01((d - .55f) / 1.9f); scale *= Mathf.Max(0f, Plugin.BlastMult.Value);
             if (d > 6f || scale <= 0f) return;
             Plugin.Safe("Blood of a blast", () => Blood.Blast(waist.position, from, Mathf.Lerp(.5f, 1f, near), share));
-            bool half = Plugin.Halves.Value && Roll(Plugin.HalfChance.Value / 100f * near * Mathf.Min(1.25f, scale * 1.12f));
+            bool half = Plugin.Halves.Value && Shared.May(b) && Roll(Plugin.HalfChance.Value / 100f * near * Mathf.Min(1.25f, scale * 1.12f));
             // Splinters, on the side of the blast.
             int bits = Mathf.Max(1, Mathf.RoundToInt(Mathf.Lerp(3f, 9f, near) * Mathf.Min(1.4f, scale) * Mathf.Sqrt(share)));
             string[] on = { "Spine1", "Spine2", "Spine3", "Spine3", "LThigh1", "RThigh1", "LUpperarm", "RUpperarm", "Pelvis" };
@@ -5792,8 +6787,13 @@ namespace OpusFX
                 Vector3 aim = t.position + UnityEngine.Random.insideUnitSphere * .09f, way = (aim - from).normalized;
                 AddHole(b, Posed(b, MakeHole(n => b.Bones.TryGetValue(n, out Transform q) ? q : null, aim - way * .09f, way, UnityEngine.Random.Range(.45f, 1.1f)), aim - way * .09f, way), false);
             }
-            if (half) { b.Half = new Half { From = from, Power = Mathf.Lerp(.6f, 1.25f, near), Until = Time.time + 12f }; ReadAll(b); Show(b); }
+            if (half) { b.Half = new Half { From = from, Power = Mathf.Lerp(.6f, 1.25f, near), Until = Time.time + 12f }; ReadAll(b); Show(b); Shared.Tell(b, Shared.InTwo, from, b.Half.Power, 0); }
             else if (Plugin.OpenUp.Value && Roll(Mathf.Lerp(.25f, .95f, near) * Mathf.Min(1.3f, scale)))
+            {
+                // Somebody else decides whether he is torn in half, and that takes a moment to get here.
+                if (Shared.May(b)) Open(); else _soon.Add((Time.time + .5f, () => { if (b.Corpse != null && b.Half == null) Open(); }));
+            }
+            void Open()
             {
                 bool low = Roll(.55f); Tear(b, low ? belly : chest, from, Mathf.Lerp(.065f, .108f, near)); if (Roll(near * .6f)) Tear(b, low ? chest : belly, from, Mathf.Lerp(.06f, .09f, near));
                 if (low) Hang(b, belly, from, UnityEngine.Random.Range(2, 5));
@@ -5899,6 +6899,26 @@ namespace OpusFX
             h.Apart = true; b.HalvedAt = Time.time; Part(b, h, r);
         }
 
+        /// An opening in the belly reaches over the waist and hangs on bones of both halves. From now on each one keeps to its own half:
+        /// where the bones of the other were, he gets a mark that stays with him.
+        private static void Sides(Body b, Half h, Transform top, Transform low)
+        {
+            h.Top = top;
+            foreach (KeyValuePair<string, Transform> k in b.Bones)
+            {
+                Transform t = k.Value; string n = k.Key; if (t == null || !(n.Contains("Spine") || n.Contains("Pelvis") || n.Contains("Ribcage") || n.Contains("Thigh") || n.Contains("Neck") || n.Contains("Collarbone"))) continue;
+                bool up = t.IsChildOf(top); var go = new GameObject("OpusFX mark"); go.transform.SetParent(up ? low : top, false); go.transform.position = t.position; go.transform.rotation = t.rotation; b.Extras.Add(go); (up ? h.Above : h.Below)[n] = go.transform;
+            }
+            foreach (GameObject g in b.Channels)
+            {
+                SkinnedMeshRenderer s = g != null ? g.GetComponent<SkinnedMeshRenderer>() : null; if (s == null) continue;
+                bool up = g.transform.IsChildOf(top); Transform[] bones = s.bones; bool any = false;
+                for (int i = 0; i < bones.Length; i++) { Transform t = bones[i]; if (t == null) continue; Transform to = Side(h, up, t.name, t); if (to != t) { bones[i] = to; any = true; } }
+                if (any) s.bones = bones;
+            }
+        }
+        private static Transform Side(Half h, bool up, string bone, Transform t) { return h == null || h.Top == null ? t : (up ? h.Below : h.Above).TryGetValue(bone, out Transform mark) && mark != null ? mark : t; }
+
         private void Part(Body b, Half h, CorpseRagdoll r)
         {
             Transform top = b.Bones[Waist.Upper], low = b.Bones[Waist.Lower]; int freed = 0;
@@ -5911,7 +6931,7 @@ namespace OpusFX
             }
             // Out of the game's own list too, or it puts the joint back the next time the body moves.
             r._jointSpawners = keep.ToArray().Game();
-            foreach (Dying v in _dying) if (v.Body == b) v.Silence();
+            foreach (IDying v in _dying) if (v.Body == b) v.Silence();
             _falls.RemoveAll(f => f.Body == b); b.Standing = b.Up = false;
             foreach (SkinnedMeshRenderer s in b.Root.GetComponentsInChildren<SkinnedMeshRenderer>(true)) s.updateWhenOffscreen = true; // two halves, one model: its box has to follow both
             SkinnedMeshRenderer like = Like(b); int layer = like != null ? like.gameObject.layer : b.Root.gameObject.layer;
@@ -5921,6 +6941,7 @@ namespace OpusFX
                 var go = new GameObject("OpusFX end") { layer = layer }; go.transform.SetParent(upper ? top : low, false); Art.Dress(go, b.Tailor.Mine(end.Build("OpusFX end")), "wound", like); b.Extras.Add(go);
             }
             foreach (GameObject g in b.Extras) if (g != null && g.name == "OpusFX in_back") UnityEngine.Object.Destroy(g);
+            Plugin.Safe("Openings at the waist", () => Sides(b, h, top, low));
             string left = b.Tailor.Unread(); if (left != null && Plugin.LogHits.Value) Plugin.Log.LogInfo("Could not cut: " + left);
             h.Slice.Cap = h.Slice.Band = null;
             for (int i = 0; i < 6; i++)
@@ -6030,7 +7051,7 @@ namespace OpusFX
                     if (shell.W == null) Art.Dress(go, wound, "wound", like);
                     else
                     {
-                        go.AddComponent<MeshFilter>().sharedMesh = wound; var r = go.AddComponent<SkinnedMeshRenderer>(); r.bones = shell.Bones.Select(q => b.Bones.TryGetValue(q, out Transform t) && t != null ? t : bone).ToArray(); r.rootBone = bone; r.sharedMesh = wound; r.sharedMaterial = Art.Flesh["wound"]; Bridge.Try("skin quality", () => r.quality = SkinQuality.Auto);
+                        go.AddComponent<MeshFilter>().sharedMesh = wound; var r = go.AddComponent<SkinnedMeshRenderer>(); bool up = b.Half != null && b.Half.Top != null && bone.IsChildOf(b.Half.Top); r.bones = shell.Bones.Select(q => b.Bones.TryGetValue(q, out Transform t) && t != null ? Side(b.Half, up, q, t) : bone).ToArray(); r.rootBone = bone; r.sharedMesh = wound; r.sharedMaterial = Art.Flesh["wound"]; Bridge.Try("skin quality", () => r.quality = SkinQuality.Auto);
                         Bounds box = wound.bounds; box.Expand(.12f); r.localBounds = box; if (like != null) { r.lightProbeUsage = like.lightProbeUsage; r.reflectionProbeUsage = like.reflectionProbeUsage; Bridge.SameLayers(like, r); }
                     }
                     go.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
@@ -6211,7 +7232,7 @@ namespace OpusFX
                 if (c.enabled && c.GetComponentInParent<WeaponPrefab>() == null) { c.enabled = false; b.Colliders.Add(c); }
             foreach (RigidbodySpawner r in bone.GetComponentsInChildren<RigidbodySpawner>(true)) b.Loose.Add(r);
             Loosen(b);
-            if (limb == Limb.RightArm && b.Corpse.Ragdoll != null && b.Corpse.Ragdoll._weaponJoint != null) UnityEngine.Object.Destroy(b.Corpse.Ragdoll._weaponJoint);
+            if ((limb == Limb.RightArm || limb == Limb.RightHand) && b.Corpse.Ragdoll != null && b.Corpse.Ragdoll._weaponJoint != null) UnityEngine.Object.Destroy(b.Corpse.Ragdoll._weaponJoint);
 
             Plugin.Safe("Stump", () => AddCap(b, limb, sample));
             if (late && b.Stumps.TryGetValue(limb, out Transform hidden) && hidden != null) hidden.GetComponent<MeshRenderer>().enabled = false;
@@ -6233,6 +7254,8 @@ namespace OpusFX
             var able = new HashSet<string>(gone);
             // Near these joints the cloth belongs mostly to the part that stays, and still has to end at the cut.
             if (limb != Limb.LeftLeg && limb != Limb.RightLeg) able.Add(fit.Holder);
+            if (limb == Limb.LeftHand) able.Add("Base HumanLForearm2");
+            if (limb == Limb.RightHand) able.Add("Base HumanRForearm2");
             if (limb == Limb.LeftShin) able.Add("Base HumanLThigh1");
             if (limb == Limb.RightShin) able.Add("Base HumanRThigh1");
             if (limb == Limb.Head)
@@ -6332,7 +7355,7 @@ namespace OpusFX
         {
             if (Plugin.MaxPieces.Value <= 0) return true;
             if (b.Skin == null || b.Skin.BodySkins == null) return false;
-            bool shin = limb == Limb.LeftShin || limb == Limb.RightShin, leg = shin || limb == Limb.LeftLeg || limb == Limb.RightLeg;
+            bool shin = limb == Limb.LeftShin || limb == Limb.RightShin, leg = shin || limb == Limb.LeftLeg || limb == Limb.RightLeg, hand = limb == Limb.LeftHand || limb == Limb.RightHand;
             Transform fold = b.Folds.TryGetValue(limb, out GameObject f) && f != null ? f.transform : null;
 
             var parts = new List<SkinnedMeshRenderer>();
@@ -6382,13 +7405,13 @@ namespace OpusFX
                 Plugin.Safe("Limb cut", () => CapLimb(b, limb, go));
 
                 // One capsule from joint to joint, so it lands and rolls like a limb.
-                string side = limb == Limb.LeftLeg || limb == Limb.LeftArm || limb == Limb.LeftShin ? "L" : "R";
-                string[] chain = shin ? new[] { "Calf", "Foot", "Toe" } : leg ? new[] { "Thigh1", "Calf", "Foot", "Toe" } : new[] { "Forearm1", "Palm", "Digit21" };
+                string side = limb == Limb.LeftLeg || limb == Limb.LeftArm || limb == Limb.LeftShin || limb == Limb.LeftHand ? "L" : "R";
+                string[] chain = shin ? new[] { "Calf", "Foot", "Toe" } : leg ? new[] { "Thigh1", "Calf", "Foot", "Toe" } : hand ? new[] { "Palm", "Digit31", "Digit33" } : new[] { "Forearm1", "Palm", "Digit21" };
                 Vector3 last = bone.position, sum = Vector3.zero; int count = 0;
                 for (int i = 1; i < chain.Length; i++)
                 {
                     if (!b.Bones.TryGetValue("Base Human" + side + chain[i], out Transform t) || t == null) continue;
-                    float length = Vector3.Distance(last, t.position), radius = !leg ? .04f : i == 1 && !shin ? .075f : .05f;
+                    float length = Vector3.Distance(last, t.position), radius = hand ? .022f : !leg ? .04f : i == 1 && !shin ? .075f : .05f;
                     if (length > .02f)
                     {
                         var c = new GameObject("shape") { layer = go.layer };
@@ -6403,15 +7426,15 @@ namespace OpusFX
                 }
                 if (count == 0) throw new Exception("no joints found");
                 piece.Center = go.transform.InverseTransformPoint(sum / count);
-                // The knee of a leg that already lost its shin.
-                Limb below = limb == Limb.LeftLeg ? Limb.LeftShin : Limb.RightShin;
-                if (leg && !shin && b.Stumps.TryGetValue(below, out Transform knee) && knee != null && knee.parent != null && copy.TryGetValue(knee.parent, out Transform on))
+                // The knee of a leg that already lost its shin, or the wrist of an arm that lost its hand.
+                Limb below = limb == Limb.LeftLeg ? Limb.LeftShin : limb == Limb.RightLeg ? Limb.RightShin : limb == Limb.LeftArm ? Limb.LeftHand : Limb.RightHand;
+                if (!hand && !shin && b.Stumps.TryGetValue(below, out Transform knee) && knee != null && knee.parent != null && copy.TryGetValue(knee.parent, out Transform on))
                 {
                     var k = new GameObject("cut face") { layer = knee.gameObject.layer };
                     k.transform.SetParent(on, false); k.transform.localPosition = knee.localPosition; k.transform.localRotation = knee.localRotation; k.transform.localScale = knee.localScale;
-                    Art.Dress(k, knee.GetComponent<MeshFilter>().sharedMesh, "leg", null);
+                    Art.Dress(k, knee.GetComponent<MeshFilter>().sharedMesh, leg ? "leg" : "arm", null);
                 }
-                Launch(piece, dir, speed, shin ? 3f : leg ? 5f : 2f);
+                Launch(piece, dir, speed, shin ? 3f : leg ? 5f : hand ? .6f : 2f);
             }
             catch { Remove(piece); throw; }
             return true;
@@ -6521,7 +7544,7 @@ namespace OpusFX
         }
 
         /// Under a body that has come to rest a pool starts to spread.
-        private class Leak { internal Body Body; internal Transform Bone; internal float Next, Until, Size, Metres; internal Vector3 Last, Mark; internal int Marks; }
+        private class Leak { internal Body Body; internal Transform Bone; internal float Next, Until, Size, Metres; internal Vector3 Last, Mark, Smeared; internal int Marks, Smears; }
         private readonly List<Leak> _leaks = new List<Leak>();
 
         /// What he loses in the end, in metres of pool. Shots after death add a little, an open chest or belly empties him.
@@ -6534,7 +7557,7 @@ namespace OpusFX
         private void KeepBleeding(Body b)
         {
             if (b.Metres <= 0f || b.Wound == null || b.HalvedAt > 0f) return; float m = Drain(b);
-            if (b.Puddle != null && b.Moves < 5 && Blood.Away(b.Puddle, b.Wound.position, .24f))
+            if (b.Puddle != null && b.Moves < 5 && Blood.Away(b.Puddle, b.Wound.position, .24f) && (Bone(b, "Base HumanPelvis").position - b.PoolHips).sqrMagnitude > .0324f) // an arm that flops over is not enough
             {
                 // He rolled or crawled away from it, or somebody dragged him. What is still in him comes out where he is now.
                 float gone = Blood.Leave(b.Puddle); b.Puddle = null; b.Moves++; float left = Mathf.Max(.5f, m * Mathf.Sqrt(1f - .8f * gone * gone));
@@ -6556,13 +7579,27 @@ namespace OpusFX
                 if (x.Body.Corpse == null || x.Bone == null || Time.time > x.Until) { _leaks.RemoveAt(i); if (Plugin.LogHits.Value && x.Body.Corpse != null) Plugin.Log.LogInfo("No pool under this body: " + (x.Body.Standing ? "he still stands" : "he never lay still on a floor")); continue; }
                 if (Time.time < x.Next) continue;
                 x.Next = Time.time + .25f; Vector3 at = x.Bone.position; bool still = (at - x.Last).sqrMagnitude < .0004f; x.Last = at;
-                if (!still && x.Marks < 18 && (at - x.Mark).sqrMagnitude > .05f && !TooFar(at) && Plugin.BloodAmount.Value > 0f && Physics.Raycast(at + Vector3.up * .1f, Vector3.down, out RaycastHit under, 2.2f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK) && under.normal.y > .7f)
+                bool crawls = x.Body.Crawls, drags = Time.time - x.Body.CrawlAt < .5f; int floor = EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK;
+                if (drags && Plugin.BloodAmount.Value > 0f && !TooFar(at))
                 {
-                    x.Mark = at; x.Marks++; int drops = UnityEngine.Random.Range(1, 4);
-                    Vector3 mid = under.point; for (int k = 0; k < drops; k++) { under.point = mid + Vector3.ProjectOnPlane(new Vector3(UnityEngine.Random.Range(-.12f, .12f), 0f, UnityEngine.Random.Range(-.12f, .12f)), under.normal); Paint(under, true, UnityEngine.Random.Range(.035f, .085f)); } // drops, so they never take the place of a pool
+                    // He pulls himself through his own blood: a broad smear where the wound drags over the floor, and a thin one from a leg.
+                    Vector3 way = at - x.Smeared; way.y = 0f; float gone = way.magnitude;
+                    if (x.Smears == 0 || gone > .6f) { x.Smeared = at; x.Smears = Mathf.Max(1, x.Smears); }
+                    else if (gone > .13f && x.Smears < 26)
+                    {
+                        float amount = Mathf.Sqrt(Mathf.Clamp(Plugin.BloodAmount.Value, .2f, 2.5f)), wet = Mathf.Lerp(1f, .72f, x.Smears / 14f); x.Smears++; Vector3 mid = (at + x.Smeared) * .5f + Vector3.Cross(Vector3.up, way / gone) * UnityEngine.Random.Range(-.025f, .025f);
+                        if (Physics.Raycast(mid + Vector3.up * .15f, Vector3.down, out RaycastHit under2, 1f, floor)) Blood.Smear(under2, way, UnityEngine.Random.Range(.26f, .36f) * amount * wet, gone * 2.7f); if (Plugin.LogHits.Value && x.Smears == 3) Plugin.Log.LogInfo("Smears his blood over the floor");
+                        if (x.Smears % 2 == 0 && x.Body.Bones.TryGetValue(x.Smears % 4 == 0 ? "Base HumanLCalf" : "Base HumanRCalf", out Transform knee) && knee != null && Physics.Raycast(knee.position + Vector3.up * .15f, Vector3.down, out RaycastHit under3, .6f, floor)) Blood.Smear(under3, way, UnityEngine.Random.Range(.07f, .13f) * amount, gone * UnityEngine.Random.Range(2f, 3.4f));
+                        x.Smeared = at;
+                    }
                 }
-                if (!still || x.Body.Standing || Time.time < x.Until - 58.8f || !Physics.Raycast(at + Vector3.up * .1f, Vector3.down, out RaycastHit hit, 1.5f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK)) continue;
-                _leaks.RemoveAt(i); if (x.Metres > 0f) { x.Body.Puddle = Blood.Bleed(hit, x.Metres * Mathf.Sqrt(Mathf.Max(.2f, Plugin.BloodAmount.Value))) ?? x.Body.Puddle; if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Pool: up to " + x.Metres.ToString("0.00") + " m"); continue; }
+                if (!still && x.Marks < (crawls ? 40 : 18) && (at - x.Mark).sqrMagnitude > (crawls ? .018f : .05f) && !TooFar(at) && Plugin.BloodAmount.Value > 0f && Physics.Raycast(at + Vector3.up * .1f, Vector3.down, out RaycastHit under, 2.2f, floor) && under.normal.y > .7f)
+                {
+                    x.Mark = at; x.Marks++; int drops = UnityEngine.Random.Range(crawls ? 2 : 1, crawls ? 5 : 4); float side = crawls ? .2f : .12f;
+                    Vector3 mid = under.point; for (int k = 0; k < drops; k++) { under.point = mid + Vector3.ProjectOnPlane(new Vector3(UnityEngine.Random.Range(-side, side), 0f, UnityEngine.Random.Range(-side, side)), under.normal); Paint(under, true, UnityEngine.Random.Range(.035f, .085f) * (crawls ? 2.1f : 1f)); } // drops, so they never take the place of a pool
+                }
+                if (!still || x.Body.Standing || Time.time - x.Body.CrawlAt < .5f || Time.time < x.Until - 58.8f || !Physics.Raycast(at + Vector3.up * .1f, Vector3.down, out RaycastHit hit, 1.5f, EFTHardSettings.Instance.ENVIRONMENT_HIT_MASK)) continue;
+                _leaks.RemoveAt(i); if (x.Metres > 0f) { x.Body.PoolHips = Bone(x.Body, "Base HumanPelvis").position; x.Body.Puddle = Blood.Bleed(hit, x.Metres * Mathf.Sqrt(Mathf.Max(.2f, Plugin.BloodAmount.Value))) ?? x.Body.Puddle; if (Plugin.LogHits.Value) Plugin.Log.LogInfo("Pool: up to " + x.Metres.ToString("0.00") + " m"); continue; }
                 Blood.Pool(hit, x.Size * Mathf.Sqrt(Mathf.Max(.2f, Plugin.BloodAmount.Value)), UnityEngine.Random.Range(22f, 38f));
             }
         }
@@ -6777,7 +7814,7 @@ namespace OpusFX
             if (r._isPhysicsDone)
             {
                 Net.Free(b); int have = r._rigidbodySpawners.Count(s => s != null && s.Rigidbody != null);
-                if (have == 0) { r._velocity = Vector3.zero; r.Start(); Loosen(b); }   // fully put away: let the game set it up again
+                if (have == 0) { if (!Bare(b, r)) return false; Again(b, r); }         // fully put away: let the game set it up again
                 else if (have < r._rigidbodySpawners.Length) return false;             // being put away right now
                 else if (b.AwakeUntil <= 0f)                                           // settled but still assembled: just unfreeze it
                 {
@@ -6790,6 +7827,7 @@ namespace OpusFX
                     b.AwakeSince = Time.time; b.AwakeUntil = Time.time + 8f;
                 }
             }
+            if (Shared.On && b.Share != null && b.Share.Theirs) return true; // the push happens where he is worked out, here it would only pull at him
             foreach (RigidbodySpawner s in r._rigidbodySpawners)
             {
                 Rigidbody rb = s != null ? s.Rigidbody : null;
@@ -6854,7 +7892,7 @@ namespace OpusFX
             if (!b.Asked && Time.time - b.ShotAt > 2.5f) { b.Asked = true; if (Plugin.LogHits.Value) Plugin.Log.LogInfo("This body: " + b.Shots + " shots, " + b.Tailor.Past.Count + " wounds, " + b.Cavities.Count + " openings, " + b.Tailor.Missed.Count + " found no cloth, " + b.NoBone + " near no bone, " + b.Beyond + " over the limit, " + b.Tailor.Holes.Count + " waiting, " + b.Cut.Count + " parts off" + (b.Tailor.Reading ? ", still reading" : "") + (TooFar(b.Root.position) ? ", too far" : "")); }
             {
                 Plugin.Safe("Bleeding on", () => KeepBleeding(b)); if (Time.time < b.SlowUntil) Refresh(b);
-                Plugin.Safe("Falling on", () => Fly(b)); if (Net.On && b.Own && !b.Finished) Plugin.Safe("Body at rest", () => Net.Finish(b)); Settle(b);
+                Plugin.Safe("Put away", () => Note(b)); Plugin.Safe("Falling on", () => Fly(b)); if (Net.On && b.Own && !b.Finished) Plugin.Safe("Body at rest", () => Net.Finish(b)); Settle(b);
                 if (b.HoleCount > 0 || b.Tailor.Any || b.Cut.Count > 0) { b.Tailor.Check(b.Root, () => Skins(b)); if (Time.time >= b.NextKeep) { b.NextKeep = Time.time + (calm ? 1.5f : _bodies.Count > 6 ? 1.2f : .4f); Plugin.Safe("Clothes", () => Keep(b)); } }
                 // Gear that was looted off the body goes back to the game's pool, so it has to be visible again.
                 for (int i = b.Hidden.Count - 1; i >= 0; i--)
@@ -6891,8 +7929,8 @@ namespace OpusFX
         internal void Clear()
         {
             foreach (Body b in _bodies.Values) Plugin.Safe("Restore body", () => Restore(b));
-            foreach (Dying v in _dying) v.Dispose();
-            _dying.Clear(); _bodies.Clear(); _wounds.Clear(); _marks.Clear(); _bleeders.Clear(); _leaks.Clear(); Strand.Clear(); Gore.Forget(); Blood.Forget(); Net.Forget(); Paces.Forget(); _falls.Clear(); _deaths.Clear(); _heavy.Clear(); _blasts.Clear(); _pushes.Clear();
+            foreach (IDying v in _dying) v.Dispose();
+            _dying.Clear(); _bodies.Clear(); _wounds.Clear(); _marks.Clear(); _bleeders.Clear(); _leaks.Clear(); Strand.Clear(); Gore.Forget(); Blood.Forget(); Net.Forget(); Shared.Forget(); Paces.Forget(); _falls.Clear(); _deaths.Clear(); _heavy.Clear(); _soon.Clear(); _blasts.Clear(); _pushes.Clear();
             _later.Clear(); HeadShop.Clear(); Tailor.Forget();
             while (_pieces.Count > 0) Remove(_pieces[0]);
             foreach (KeyValuePair<GameObject, float> f in _fx) if (f.Key != null) UnityEngine.Object.Destroy(f.Key);

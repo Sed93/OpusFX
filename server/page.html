@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpusFX headless</title>
+<style>
+:root{--bg:#121413;--panel:#1b1e1c;--line:#2d322f;--text:#dfe3dc;--dim:#8f978f;--hot:#c8453a;--on:#a9b665;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 0}
+.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
+h1{font-size:17px;margin:0;font-weight:600;display:flex;align-items:center;gap:10px}
+#line{font-size:13px;font-weight:400;color:var(--dim)}#line.bad{color:var(--hot)}
+#games{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}#games:empty{display:none}
+button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 14px;cursor:pointer;min-height:42px}
+button:hover{border-color:var(--dim)}button:active{background:var(--line)}:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+.game{text-align:left;padding:6px 12px}.game small{display:block;color:var(--dim);font-size:12px}
+[aria-pressed=true]{border-color:var(--on);box-shadow:inset 0 0 0 1px var(--on)}
+main{padding-top:16px!important}
+#none{padding:60px 0;text-align:center;color:var(--dim)}#none b{display:block;color:var(--text);font-size:18px;font-weight:600;margin-bottom:6px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:14px;break-inside:avoid}
+h2{font-size:15px;margin:0 0 6px;font-weight:600}
+#sets{columns:2 420px;column-gap:14px}
+.row{padding:9px 0;border-top:1px solid var(--line)}.row:first-of-type{border-top:0}
+.top{display:flex;align-items:center;gap:10px;min-height:28px}.top label{flex:1}
+.row p{margin:2px 0 0;color:var(--dim);font-size:13px}
+.num{font-variant-numeric:tabular-nums;min-width:48px;text-align:right}
+.back{visibility:hidden;min-height:28px;padding:2px 9px;font-size:12px;color:var(--dim)}.back.show{visibility:visible}
+input[type=range]{width:100%;margin:8px 0 2px;accent-color:var(--on);height:24px}
+input[type=checkbox]{appearance:none;width:44px;height:24px;margin:0;border-radius:12px;background:var(--line);position:relative;cursor:pointer;flex:none}
+input[type=checkbox]::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--dim)}
+input[type=checkbox]:checked{background:var(--on)}input[type=checkbox]:checked::after{left:23px;background:var(--bg)}
+summary{cursor:pointer;color:var(--dim);padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.go{background:var(--hot);border-color:var(--hot);color:#fff}
+.go:hover{border-color:#fff}select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:42px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 24px}.pair .row{border:0}
+#said{color:var(--on);min-height:22px}
+footer{display:flex;gap:10px;align-items:center;color:var(--dim);font-size:13px;padding-bottom:30px}
+.host{padding:6px 0}.host small{display:block;color:var(--dim)}button:disabled{opacity:.5;cursor:default}
+[hidden]{display:none!important}
+</style></head><body>
+<header><div class="wrap"><h1>OpusFX <span id="line" role="status">loading…</span></h1><div id="games"></div></div></header>
+<main class="wrap">
+<div id="none"><b></b><span></span></div>
+<div id="all" hidden><div id="sets"></div>
+<footer><button id="reset">Back to default</button><span>These count for everybody in a raid on the headless. Blood, sounds and looks are everybody's own, in F12.</span></footer>
+</div></main>
+<script>
+const $=q=>document.querySelector(q),make=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e}
+let tries=0,hosts=[],pick=null,rows={},drawn='',want={},timer=0,busy=false
+const held={}
+const line=(t,bad)=>{$('#line').textContent=t;$('#line').className=bad?'bad':''}
+const cur=()=>hosts.find(h=>h.id===pick)
+const say=h=>h.on?(h.raid?'in a raid':'ready')+(h.todo?', taking it over…':''):'off'
+async function load(){
+ try{const r=await fetch('/opusfx/state',{cache:'no-store'});if(r.status===401){location.href='/opusfx/';return}if(!r.ok)throw 0
+  const m=await r.json();hosts=m.hosts;if(!cur())pick=hosts.length?hosts[0].id:null;draw(m)}
+ catch{line('no connection to the server, trying again',1)}}
+function none(b,s){$('#none').hidden=false;$('#all').hidden=true;$('#none b').textContent=b;$('#none span').textContent=s;line('');drawn=''}
+function draw(m){
+ $('#games').replaceChildren(...(hosts.length>1?hosts.map(h=>{const b=make('button',{className:'game',onclick(){pick=h.id;draw(m)}},h.name,make('small',{textContent:say(h)}));b.setAttribute('aria-pressed',h.id===pick);return b}):[]))
+ const h=cur()
+ if(!h)return m.silent?none('The headless does not answer','It needs OpusFX 5.6.0 or newer. Right after a start it can take a minute.'):none('No headless found',m.fika?'Start the headless. It shows up here by itself.':'This page is for the settings of a Fika headless. Your own are in the game, in F12.')
+ $('#none').hidden=true;$('#all').hidden=false;line(h.name+', '+say(h)+(h.on?'':'. Changes are made when it is back'),!h.on)
+ const keys=h.id+h.list.map(s=>s.key).join();if(drawn!==keys){drawn=keys;settings(h)}else for(const s of h.list)if(!held[s.key]&&rows[s.key])rows[s.key](s.value)}
+function settings(h){rows={};const by=new Map();for(const s of h.list){if(!by.has(s.group))by.set(s.group,[]);by.get(s.group).push(s)}
+ $('#sets').replaceChildren(...[...by].map(([n,l])=>{const s=make('section',{},make('h2',{textContent:(n||'').replace(/^\d+\.\s*/,'')}),...l.filter(x=>!x.more).map(row)),m=l.filter(x=>x.more)
+  if(m.length)s.append(make('details',{},make('summary',{textContent:'Fine tuning'}),...m.map(row)));return s}))}
+const show=(s,v)=>s.percent?Math.round(v)+'%':s.type==='int'?String(v):String(+(+v).toFixed(2))
+function row(s,i){const id='s'+Object.keys(rows).length,bool=s.type==='bool',back=make('button',{className:'back',textContent:'default',title:'Back to '+(bool?(s.normal?'on':'off'):show(s,s.normal)),onclick(){put(s.normal);push(s.key,s.normal)}})
+ const inp=make('input',{id,type:bool?'checkbox':'range'}),num=make('span',{className:'num'})
+ if(!bool){inp.min=s.min;inp.max=s.max;inp.step=s.type==='int'||s.percent?1:.05}
+ const mark=v=>back.classList.toggle('show',bool?v!==s.normal:Math.abs(v-s.normal)>.001)
+ const put=v=>{if(bool)inp.checked=v;else{inp.value=v;num.textContent=show(s,v)}mark(v)}
+ inp.oninput=()=>{const v=bool?inp.checked:+inp.value;if(!bool)num.textContent=show(s,v);mark(v);push(s.key,v)}
+ put(s.value);rows[s.key]=put
+ const r=make('div',{className:'row'},make('div',{className:'top'},make('label',{htmlFor:id,textContent:s.name}),back,bool?inp:num));if(!bool)r.append(inp)
+ const t=(s.text||'').replace(/ Default: [^ ]+\.$/,'');if(t)r.append(make('p',{textContent:t}));return r}
+function push(key,v){clearTimeout(held[key]);held[key]=1;want[key]=v;if(!timer)timer=setTimeout(flush,250)}
+async function flush(){if(busy){timer=setTimeout(flush,250);return}timer=0;busy=true;const set=want,id=pick;want={}
+ try{const r=await fetch('/opusfx/set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,set})});if(r.status===401)location.href='/opusfx/';if(!r.ok)throw 0;tries=0;for(const k in set)held[k]=setTimeout(()=>delete held[k],1500)}
+ catch{if(id===pick&&++tries<6){want={...set,...want};if(!timer)timer=setTimeout(flush,400*tries)}else{tries=0;line('that did not get through, try again',1);for(const k in set)delete held[k]}}finally{busy=false}}
+let sure=0
+$('#reset').onclick=e=>{const b=e.currentTarget;if(!sure){b.textContent='Sure? Click again';sure=setTimeout(()=>{sure=0;b.textContent='Back to default'},4000);return}
+ clearTimeout(sure);sure=0;b.textContent='Back to default';for(const s of cur()?.list||[]){rows[s.key]?.(s.normal);push(s.key,s.normal)}}
+load();setInterval(()=>{if(!document.hidden)load()},3000)
+</script></body></html>

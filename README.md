@@ -2,7 +2,7 @@
 
 <p align="center">
   Gore, ragdolls and dying for single-player Tarkov.<br>
-  <b>SPT 5.0.x</b> · works with <b>Fika</b> · version <b>5.4.0</b>
+  <b>SPT 5.0.x</b> · works with <b>Fika</b> · version <b>5.6.0</b>
 </p>
 
 <p align="center">
@@ -23,18 +23,20 @@ OpusFX only changes what you see and hear. Health, damage, kills and loot stay t
 - **Staggering:** a dying bot fights for balance and takes real steps before he falls.
 - **Hands on the wound:** he drops the gun, presses his hands on the wound and folds over it.
 - **Shot while running:** he stumbles on, bent over, and can crash into a wall.
-- **On the ground** some still struggle and choke before they go limp.
+- **On the ground** some still struggle, choke or crawl away before they go limp.
+- **In their own voice:** they cough, groan and drown in the voice they had in the game.
 
 **What bullets and grenades do**
 
 - **Bullet holes** are real holes, cut live into clothes and body, with exit wounds on the other side.
 - **More hits, more damage:** flesh tears, cloth soaks through, and the chest or belly can open up.
-- **Arms, legs and heads** can come off. Caliber and ammo decide the chance, and heads break in stages.
+- **Arms, hands, legs and heads** can come off. Caliber and ammo decide the chance, and heads break in stages.
 - **Grenades** can tear a body in half at the waist.
 
 **Blood**
 
 - Splatter that runs down walls, pumping stumps, clots and mist.
+- A smear on the floor behind a bot that crawls.
 - Pools that grow for about half a minute. The wound decides how big they get.
 
 **Extras**
@@ -49,7 +51,7 @@ OpusFX only changes what you see and hear. Health, damage, kills and loot stay t
   <sub><a href="docs/OpusFX-examples.mp4">▶ Full video with sound</a></sub>
 </p>
 
-Normally a dead bot goes limp at once. With OpusFX he is already dead for the game, but his body keeps some muscle for a moment. There are no canned animations: physics moves the body, so every fall comes out different.
+Normally a dead bot goes limp at once. With OpusFX he is already dead for the game, but his body keeps some muscle for a moment. The stagger has no canned animations: physics moves the body, so every fall comes out different.
 
 **1. Where he was hit decides how he goes down**
 
@@ -78,9 +80,23 @@ Normally a dead bot goes limp at once. With OpusFX he is already dead for the ga
 
 He runs on for a few steps, bent over and slower and slower. If a wall is close to his path, he often ends up in it, hangs there for a moment and slides down. That can leave a trail of blood on the wall.
 
+<p align="center">
+  <img src="docs/falling.webp" alt="A bot staggers off a walkway and falls" width="720"><br>
+  <sub>He does not look where he is going: if there is an edge, he falls.</sub>
+</p>
+
 **5. On the ground**
 
-Some are not done yet: they choke, gasp, crawl or press on the wound for a few seconds, and some manage to turn over. Then one last breath, and they go limp.
+Some are not done yet: they choke, gasp or press on the wound for a few seconds, and some manage to turn over. Others try to crawl away on their belly and leave a trail of blood. Then they run out of air and go limp.
+
+<p align="center">
+  <a href="docs/OpusFX-crawl.mp4"><img src="docs/crawl.webp" alt="A bot holds his wound, goes down and crawls away" width="720"></a><br>
+  <sub><a href="docs/OpusFX-crawl.mp4">▶ More crawling</a></sub>
+</p>
+
+The crawl follows the game's own crawling movement, read from your game while it runs. Nothing of the game is in the mod.
+
+**What you hear** is his own voice from the game: clear at first, then wet, then drowned, one sound at a time. In the pauses comes a soft gurgle, and some rattle at the end. Liked the sounds from before 5.6 better? Turn on "Use the old sounds".
 
 **Make it yours** in F12, group 6 (Falling) and 7 (Dying). The settings marked * need "Advanced settings".
 
@@ -91,6 +107,8 @@ Some are not done yet: they choke, gasp, crawl or press on the wound for a few s
 | Runs on when hit running | how often a runner keeps going | 90% |
 | Arms and pain | hands to the wound, folding over, wincing | on |
 | Struggle chance | how often they still fight on the ground | 65% |
+| Crawl chance | how often he tries to crawl away on his belly | 45% |
+| Use the old sounds | the dying sounds from before 5.6 | off |
 | Fight for balance * | how long they stay up | 1.3 |
 | Extra steps * | up to this many more steps | 4 |
 | Stagger speed * | how fast and far they stumble | 1.2 |
@@ -122,7 +140,9 @@ The pictures were taken during development, so details can look a little differe
 2. Unpack it into your SPT folder. You should end up with `BepInEx/plugins/OpusFX/OpusFX.dll`.
 3. Start the game.
 
-To remove it, delete `BepInEx/plugins/OpusFX`.
+The zip also has `SPT_Runtime/user/mods/OpusFX.Server`. You only need it on the server, and only if you use a [headless client](#settings-of-a-headless-client). Without one you can leave it out.
+
+To remove it, delete `BepInEx/plugins/OpusFX` and `SPT_Runtime/user/mods/OpusFX.Server`.
 
 | Your SPT version | Use |
 |---|---|
@@ -153,21 +173,42 @@ Tick **Advanced settings** at the top of the F12 menu for the fine tuning.
 
 ## Playing with Fika
 
-Everyone who wants to see it installs it on their own PC. The host or headless client doesn't need it.
+Everyone who wants to see it installs it on their own PC.
+
+Since 5.6 everybody also sees **the same fall**: one PC works it out, the others follow it, and the body lies in the same spot for all of you. The same arms, hands, legs and heads come off, too. For that, the **host or the headless client needs OpusFX too**. It costs about 4 KB/s for each body while it falls. Small things like single drops of blood still differ. Without OpusFX on the host everything works like before, each PC on its own.
+
+**The settings of the host count for everybody** during the raid: falling, limbs, explosions, helmets and Murphy mode. Your own come back afterwards, and blood, sounds and the look of wounds always stay your own.
+
+Everybody needs the same version of OpusFX.
+
+### Settings of a headless client
+
+A headless has no F12 menu, so there is a page for it:
+
+1. Put `OpusFX.Server` from the zip on the PC that runs the SPT server, and restart the server.
+2. Put OpusFX on the headless and start it.
+3. Open `/opusfx/` on your server's address in a browser, or click "Settings of the headless" in F12 under "8. Extras". Sign in with the admin account of your SPT server.
+
+Don't want the page? The same settings are in `BepInEx/config/local.opusfx.cfg` on the headless. It is read again for every raid, so you can simply copy yours over.
 
 ## Build it yourself
 
 You need the .NET 10 SDK and your own SPT 5.0.x install that was started at least once. No game files are in this repository.
 
 ```
-dotnet build -c Release -p:GameDir="C:\path\to\SPT"
+dotnet build OpusFX.csproj -c Release -p:GameDir="C:\path\to\SPT"
+dotnet build server/OpusFX.Server.csproj -c Release -p:GameDir="C:\path\to\SPT"
 ```
 
 | File | What it is |
 |---|---|
 | `src/OpusFX.cs` | the mod |
 | `src/Bridge.cs`, `src/Numbers.cs`, `src/Spray.cs` | the parts that deal with the game engine of SPT 5.0.x |
-| `src/art.bin`, `src/sounds.bin` | pictures, models and sounds, packed into the dll |
+| `src/Shared.cs`, `src/Link.cs`, `src/Panel.cs` | the same fall for everybody over Fika, and the settings of the headless |
+| `src/Motion.cs` | reads the crawl from your game |
+| `src/OldSounds.cs` | the dying sounds from before 5.6 |
+| `server/` | OpusFX.Server, the page for the headless |
+| `src/art.bin`, `src/sounds.bin`, `src/oldsounds.bin` | pictures, models and sounds, packed into the dll |
 
 What changed in each version is in the [changelog](CHANGELOG.md).
 
@@ -177,7 +218,7 @@ What changed in each version is in the [changelog](CHANGELOG.md).
 - **Ideas, direction and testing in the game:** [Sed93](https://github.com/Sed93).
 - **Base pictures, some base models and the choking and breathing sounds:** generated with [Ludo.ai](https://ludo.ai), then edited.
 
-This mod was written with AI. Groans, blood decals and clothes come from each player's own game while it runs, and are not included here.
+This mod was written with AI. Coughs, groans, the crawl, blood decals and clothes come from each player's own game while it runs, and are not included here.
 
 ## License
 

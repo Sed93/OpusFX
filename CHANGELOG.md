@@ -1,5 +1,38 @@
 # Changelog
 
+## 5.6.0
+
+Everybody who plays together needs the same version, the host or headless client too.
+
+**New**
+
+- Dying bots can crawl away on their belly. Those on their back roll over first, and they smear blood over the floor behind them.
+- Fika: everybody sees the same fall, and the body lies in the same spot for all. The same arms, legs, hands and heads come off, too.
+- Fika: the settings of the host count for everybody during a raid. Your own come back afterwards. Blood, sounds and looks stay your own.
+- New dying sounds: bots cough and groan in their own voice, played from your game. First clear, then wet, then drowned. Some rattle at the end.
+- Liked the old dying sounds better? "Use the old sounds" in the F12 menu brings them back.
+- A hand can come off at the wrist.
+- OpusFX.Server: a page on the SPT server with the settings of the headless. Only needed with a headless.
+- The F12 menu says that there are more settings, and shows them with one click.
+- New settings: "Crawl chance", "Same fall for everybody" and "Use the old sounds".
+
+**Better**
+
+- He lets go of his gun on the ground instead of dragging it through his own body.
+- Turning over is one movement: some make it onto their side, some all the way onto their back.
+- Who leans on a wall slides off it. Who steps over an edge falls.
+- More blood stays on the floor and the walls before the oldest goes away.
+
+**Fixed**
+
+- Staggering bots could walk on air past the edge of a platform or stairs.
+- Pools of blood that shrank, jumped or disappeared.
+- Bodies that stayed upright or on their knees, mostly on the PC that hosts the raid.
+- Shots at a body on the ground sent it sliding across the floor.
+- A piece of the wound stayed stretched between the two halves of a torn body.
+- The feet of a body on the ground stayed bent as if he still stood on them.
+- Murphy froze when he was hit by a fast gun.
+
 ## 5.4.0
 
 First version here for SPT 5.0.x. It covers everything since 4.8.2.

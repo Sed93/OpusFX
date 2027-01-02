@@ -5,7 +5,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>OpusFX</AssemblyName>
     <RootNamespace>OpusFX</RootNamespace>
-    <Version>5.4.0</Version>
+    <Version>5.6.0</Version>
     <Company>OpusFX</Company>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -20,9 +20,14 @@
   <ItemGroup>
     <EmbeddedResource Include="src/art.bin" LogicalName="art.bin" />
     <EmbeddedResource Include="src/sounds.bin" LogicalName="sounds.bin" />
+    <EmbeddedResource Include="src/oldsounds.bin" LogicalName="oldsounds.bin" />
     <!-- Everything comes from your own copy of the game. No game files are in this repository. -->
     <!-- The interop folder appears after the game was started once with SPT. -->
     <Reference Include="$(GameDir)/BepInEx/core/BepInEx.Core.dll;$(GameDir)/BepInEx/core/BepInEx.Unity.IL2CPP.dll;$(GameDir)/BepInEx/core/0Harmony.dll;$(GameDir)/BepInEx/core/Il2CppInterop.Runtime.dll;$(GameDir)/BepInEx/core/Il2CppInterop.Common.dll" Private="false" />
     <Reference Include="$(GameDir)/BepInEx/interop/*.dll" Private="false" />
+    <Compile Remove="server/**" />
+    <Reference Include="$(GameDir)/BepInEx/plugins/sptushonka/SPTushonka.Common.dll" Private="false" />
+    <!-- Only needed to build, the finished mod also runs without Fika. -->
+    <Reference Include="$(GameDir)/BepInEx/plugins/Fika/Fika.Core.dll" Private="false" />
   </ItemGroup>
 </Project>

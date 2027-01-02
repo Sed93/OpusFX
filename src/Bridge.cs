@@ -18,11 +18,12 @@ namespace OpusFX
         [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp] internal static void Run(IEnumerator e) { _running.Add(e); }
         private void Update()
         {
+            if (Plugin.Headless) { Plugin.I.Update(); return; }
             for (int i = 0; i < _running.Count; i++) { IEnumerator e = _running[i]; bool more = false; Plugin.Safe("Loading", () => more = e.MoveNext()); if (!more) _running.RemoveAt(i--); }
             Plugin.Safe("Fresh skins", Bridge.Tick); Plugin.I.Update();
         }
         private void FixedUpdate() { Plugin.I.FixedUpdate(); }
-        private void LateUpdate() { Plugin.Safe("Blood in the air", Effect.Tick); }
+        private void LateUpdate() { if (Plugin.Headless) return; Plugin.Safe("Blood in the air", Effect.Tick); }
     }
 
     internal static class Bridge

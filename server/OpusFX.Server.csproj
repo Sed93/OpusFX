@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SPT 5.0 server mod, only needed with a headless. Needs the .NET 10 SDK. -->
+  <!-- dotnet build -c Release -p:GameDir="C:\path\to\SPT" -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>OpusFX.Server</AssemblyName>
+    <RootNamespace>OpusFX.Server</RootNamespace>
+    <Version>1.0.2</Version>
+    <Company>OpusFX</Company>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="$(GameDir)/SPT_Runtime/SPTarkov.Common.dll;$(GameDir)/SPT_Runtime/SPTarkov.DI.dll;$(GameDir)/SPT_Runtime/SPTarkov.Server.Core.dll;$(GameDir)/SPT_Runtime/SPTarkov.Server.Web.dll;$(GameDir)/SPT_Runtime/SemanticVersioning.dll" Private="false" />
+    <EmbeddedResource Include="page.html" LogicalName="page.html" />
+  </ItemGroup>
+</Project>
