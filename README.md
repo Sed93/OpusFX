@@ -1,7 +1,8 @@
 <h1 align="center">OpusFX</h1>
 
 <p align="center">
-  Gore, ragdolls and dying for single-player Tarkov.<br>
+  Realistic death physics, dying reactions and gore for single-player Tarkov.<br>
+  They stagger, hold their wounds, crawl and choke. No two deaths are the same.<br>
   <b>SPT 5.0.x</b> · works with <b>Fika</b> · version <b>5.6.0</b>
 </p>
 
